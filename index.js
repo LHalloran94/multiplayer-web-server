@@ -3819,6 +3819,15 @@ let _magicSeq = 0; const _magicLive = new Map();   // (magic step 1) bolts in th
 //   its caster's own cast is run again AT THAT SPOT (`socket._magicCastFn` with the carrier) — the spell opens there as it always did (a cloud, the whirlpool, the wave, the
 //   cold snap, the blizzard's clouds, kindle's fire), its size × the carrier's. `x` is moved a pixel back the way from the caster so 'away from you' (the wave's roll, the
 //   blizzard's wind) is still away from you
+// ⭐⭐ (magic 21, CHAINING — 2026-11-29, kickoff §'STEP 21' '⭐⭐ CHAINING (TRIGGERS)') A PIECE CARRYING A TRIGGER ENDED and its trigger fires (`SPELLS.trigFires`): its caster's game
+//   will cast the NEXT SPELL from there (one 'magic-cast' with `link` = this piece's id; a 'burst into' sends `left` of them). Kept here a few seconds: what may be cast (the
+//   link's spell + modifiers, exactly), from about where (`x`, `y`), at what share (`k` its size, `pow` its strength — the piece's share of the cast: split, cluster; a burst's
+//   small ones less), the links after it (`rest`), the cast it all came from (`cast` — counted as ONE cast by spells kept a few a caster), and the whole chain's count (`cnt`, a
+//   safety stop at 400 spells). Everything was checked and paid at the first cast.
+function magicLinkArm(socket, L, m) { const T = L.trig, LT = socket._magicLinks || (socket._magicLinks = new Map()), now = Date.now(); for (const [k, q] of LT) if (now > q.until) LT.delete(k);
+  const BU = T.link.t === 'trig_burst' ? SPELLS.trigBurst(T.link.n) : null, k = (L.shK || 1) * (BU ? BU.k : 1), pow = (L.shP || L.pow || 1) * (BU ? BU.powK : 1);
+  LT.set(m.id | 0, { room: L.room, link: T.link, rest: T.rest, cast: T.cast, cnt: T.cnt, x: +m.x, y: +m.y, k, pow, left: BU ? BU.n : 1, until: now + 5000 });
+  while (LT.size > 2000) LT.delete(LT.keys().next().value); }
 function magicCarryOpen(L, m, UU) { const x = Math.round(+m.x), y = Math.round(+m.y), C = L.car;
   io.to(L.room).emit('magic-end', Object.assign({}, UU, { id: m.id, x, y, air: m.air ? 1 : 0, land: 'car', spell: L.spell, from: L.by, pl: typeof m.pl === 'string' ? m.pl.slice(0, 40) : undefined }));
   const s = io.sockets.sockets.get(L.by); if (!s || !s._magicCastFn || socketToAvatarRoom[s.id] !== L.room) return;
@@ -29546,7 +29555,10 @@ io.on('connection', (socket) => {
       if (typeof m.cat === 'string') out.cat = m.cat.slice(0, 64);
       if (Array.isArray(m.k)) out.k = m.k.slice(0, 400).map(v => v & 3);   // (21 M1: 12 → 40, stacked modifiers; M4 round 2: 400 — no cap but a safety one)
       if (Number.isInteger(m.mi) && m.mi > 0 && m.mi < 400) out.mi = m.mi; if (m.ml === 3 || m.ml === 4) out.ml = m.ml;   // (21 M1: each piece's length — a ring each)
-      if (Array.isArray(m.mm)) out.mm = m.mm.slice(0, SPELLS.MOD_TOTAL).filter(q => SPELLS.isMod(q));   // (21 M1 round 2: the modifiers put in whole, in order — each piece in its family's colour)   // (magic 4c round 2: where a modifier's marks begin — the others draw them on a second ring)
+      if (Array.isArray(m.mm)) out.mm = m.mm.slice(0, SPELLS.MOD_TOTAL).filter(q => SPELLS.isMod(q));
+      // (21 CHAINING) where each link's marks are (the beads): a trigger 't', the next spell 's' (its id, or its school while being put in), a modifier 'm'
+      if (m.cs && typeof m.cs === 'object' && Array.isArray(m.cs.segs) && Number.isInteger(m.cs.cut) && m.cs.cut >= 0 && m.cs.cut < 400) { const segs = m.cs.segs.slice(0, 200).filter(g => g && (g.k === 't' || g.k === 's' || g.k === 'm') && Number.isInteger(g.at) && Number.isInteger(g.n) && g.at >= 0 && g.at < 400 && g.n > 0 && g.n < 400)
+        .map(g => ({ k: g.k, at: g.at, n: g.n, id: typeof g.id === 'string' && (SPELLS.is(g.id) || SPELLS.isMod(g.id)) ? g.id : null, sch: typeof g.sch === 'string' && SPELLS.SCHOOLS[g.sch] ? g.sch : null })); if (segs.length) out.cs = { cut: m.cs.cut, segs }; }   // (21 M1 round 2: the modifiers put in whole, in order — each piece in its family's colour)   // (magic 4c round 2: where a modifier's marks begin — the others draw them on a second ring)
       if (Array.isArray(m.r)) out.r = m.r.slice(0, 64).map(v => Math.max(-127, Math.min(127, Math.round(+v) || 0)));
       if (SPELLS.is(m.rdy)) out.rdy = m.rdy;
       if (m.ch) { out.ch = 1; out.h = m.h ? 1 : 0; if (isFinite(m.px) && isFinite(m.py)) { out.px = Math.max(-900, Math.min(900, Math.round(+m.px))); out.py = Math.max(-900, Math.min(900, Math.round(+m.py))); } }   // (step 2h: the spell is held in the HAND — a scroll's; step 3b: which hand, and where it points from the body)
@@ -29568,7 +29580,14 @@ io.on('connection', (socket) => {
       if (ak === 0 && Math.hypot(+m.x - q.x, +m.y - q.y) > 24) return;
       if (p0 && t0 - p0.t < 4000 && Math.hypot(+m.x - p0.x, +m.y - p0.y) > 520) return;
       m = Object.assign({}, m, { mods: q.mods, cat: q.cat }); CAR = { k: 1, pow: q.pow, cd: 0, cast: m.again | 0 }; }
-    const no = (why, left) => { if (CAR) return; socket.emit('magic-no', { spell: m.spell, why, left: left || 0 }); };
+    const no = (why, left) => { if (CAR || LINK) return; socket.emit('magic-no', { spell: m.spell, why, left: left || 0 }); };
+    // ⭐⭐ (21, CHAINING) THE NEXT SPELL OF A CHAIN (`link` = the piece it comes from): exactly the spell and modifiers that link holds, from about where that piece ended,
+    //   within its time and count — nothing asked again (known, cooldown, reagents, catalyst, how far from you: all checked and paid at the first cast); its share of the
+    //   cast's size and strength (`LINK.k`, `LINK.pow`); refused silently
+    let LINK = null; if (!CAR && m.link != null) { const LT = socket._magicLinks, q = LT && LT.get(m.link | 0);
+      if (!q || Date.now() > q.until || q.left <= 0 || q.room !== room || m.spell !== q.link.spell || JSON.stringify(Array.isArray(m.mods) ? m.mods : []) !== JSON.stringify(q.link.mods || [])
+        || !isFinite(m.x) || !isFinite(m.y) || Math.hypot(+m.x - q.x, +m.y - q.y) > 48 || q.cnt.n >= 400) return;
+      q.left--; q.cnt.n++; if (q.left <= 0) LT.delete(m.link | 0); LINK = q; }
     const S0 = SPELLS.of(m.spell); if (!S0) return no('unknown');
     const FLY = !!S0.car && !CAR && m.car !== 0, S = FLY ? Object.assign({}, S0, { kind: 'bolt', chan: false, carK: S0.kind }) : CAR && CAR.k !== 1 ? magicCarScale(S0, CAR.k) : S0;
     const o = typeof m.cat === 'string' && roomObjects[room] ? roomObjects[room].get(m.cat) : null, H = o && o.type === 'stamp' && HELD.of(o.look);
@@ -29576,23 +29595,31 @@ io.on('connection', (socket) => {
     // (step 2h) A SCROLL'S SPELL held in your hand (`scroll-read` gave it): no catalyst, nothing learnt, no cooldown, no reagents — the charge is spent
     const CH = !CAR && m.charge && socket._magicCharge && socket._magicCharge.spell === m.spell && Date.now() < socket._magicCharge.until && Date.now() >= (socket._magicCharge.from || 0) ? socket._magicCharge : null, SC = CH;
     if (!CAR && m.charge && !CH) return no('charge');
-    if (!SC && !CAR && (!H || !H.catalyst || !hm || hm.get(m.cat) !== socket.id)) return no('catalyst');
-    const C = SC || CAR ? {} : SPELLS.CATALYSTS[H.catalyst] || {};
+    if (!SC && !CAR && !LINK && (!H || !H.catalyst || !hm || hm.get(m.cat) !== socket.id)) return no('catalyst');
+    const C = SC || CAR || LINK ? {} : SPELLS.CATALYSTS[H.catalyst] || {};
     // (step 2b) a staff held in ONE hand (anything else in this socket's hands) casts weaker (`powK1`) than in both
-    let powK = CAR ? CAR.pow || 1 : C.powK || 1; if (!SC && !CAR && H.twoFree && C.powK1 != null) { const mine = eqObjs.get(socket.id); if (mine && [...mine].some(id => id !== o.id)) powK = C.powK1; }
-    if (!SC && !CAR && (S.innate ? C.innate !== m.spell : !magicKnows(socket, m.spell))) return no('unlearnt');
+    let powK = CAR ? CAR.pow || 1 : LINK ? LINK.pow || 1 : C.powK || 1; if (!SC && !CAR && !LINK && H.twoFree && C.powK1 != null) { const mine = eqObjs.get(socket.id); if (mine && [...mine].some(id => id !== o.id)) powK = C.powK1; }
+    if (!SC && !CAR && !LINK && (S.innate ? C.innate !== m.spell : !magicKnows(socket, m.spell))) return no('unlearnt');
     // ⭐ (4c, kickoff §ROUND 4) A MODIFIER put in after the spell: one that goes on it, learnt (your world's), never on a scroll's spell or an innate ability
     // ⭐ (21 M1) …SEVERAL, stacked (`mods`, in any order): each built, fitting and learnt; together allowed (`modsOk`: no two that clash, none put in more often than it may be).
     //   A shot that is not flying (the panel's 'shots' off) takes none. `MD` = the first (truthy when there are any), `MDo(id)` = that one's numbers if it was put in
     const ML = Array.isArray(m.mods) ? m.mods.slice(0, SPELLS.MOD_TOTAL + 1) : m.mod != null ? [m.mod] : [];
     if (ML.length && (SC || S.innate || !ML.every(q => SPELLS.isMod(q)) || !SPELLS.modsOk(m.spell, ML) || (SPELLS.isShot(S) && m.shot === 0) || (S0.car && !FLY))) return no('mod');
-    if (ML.some(q => !magicKnows(socket, q))) return no('unlearnt');
+    if (!LINK && ML.some(q => !magicKnows(socket, q))) return no('unlearnt');
     // (21 M3) the ORDER: the spell itself takes its first generation (`MS`); each later one goes on the pieces a cluster makes (below)
     const GENS = SPELLS.modGens(ML), MS = new Set(GENS[0]), MDo = (q) => MS.has(q) ? SPELLS.modOf(q) : null, MD = ML.length ? SPELLS.modOf(ML[0]) : null;
     const now = Date.now(), cds = socket._magicCd || (socket._magicCd = {}), left = (cds[m.spell] || 0) - now;
-    if (!SC && !CAR && left > 120 && !socket._magicNoCd) return no('cooldown', left);
+    if (!SC && !CAR && !LINK && left > 120 && !socket._magicNoCd) return no('cooldown', left);
+    // ⭐⭐ (21, CHAINING) THE CHAIN after the first spell (`chain`: links { t trigger, n, spell, mods }): allowed together (`chainOk` — every spell one that flies and is not held,
+    //   every link's modifiers allowed on its spell), every trigger, spell and modifier in it learnt, every spell's cooldown run out — all before anything is spent
+    let CHN = null; if (!CAR && !LINK && Array.isArray(m.chain) && m.chain.length) {
+      const ch = m.chain.slice(0, SPELLS.CHAIN_MAX + 1).map(q => q && typeof q === 'object' ? { t: q.t, n: q.n | 0, spell: q.spell, mods: Array.isArray(q.mods) ? q.mods.slice(0, SPELLS.MOD_TOTAL + 1) : null } : null);
+      if (SC || S.innate || !SPELLS.chainOk(m.spell, ML, ch) || (S0.car && !FLY)) return no('chain');
+      for (const q of ch) { if (!magicKnows(socket, q.t) || !magicKnows(socket, q.spell) || q.mods.some(md => !magicKnows(socket, md))) return no('unlearnt');
+        const lq = (cds[q.spell] || 0) - now; if (lq > 120 && !socket._magicNoCd) { socket.emit('magic-no', { spell: q.spell, why: 'cooldown', left: lq }); return; } }
+      CHN = ch; }
     if (!isFinite(m.x) || !isFinite(m.y) || !isFinite(m.ax) || !isFinite(m.ay)) return no('bad');
-    const p = socket._avPos; if (!CAR && p && now - p.t < 4000 && Math.hypot(m.x - p.x, m.y - p.y) > 520) return no('far');
+    const p = socket._avPos; if (!CAR && !LINK && p && now - p.t < 4000 && Math.hypot(m.x - p.x, m.y - p.y) > 520) return no('far');
     // (magic 11c) INSIDE A NULL CIRCLE nothing is cast — the catalyst's tip or the caster's body in one (its caster too)
     if (magicNullAt(room, +m.x, +m.y) || magicNullHolds(room, socket)) return no('null');
     // (magic 11d) a thing SEALED by somebody else: no spell of yours takes it (lift, call back, rewind, swap, pocket, heavy / weightless, stasis — and another seal)
@@ -29640,8 +29667,11 @@ io.on('connection', (socket) => {
     if (S.aim && typeof m.tgt === 'string' && m.tgt !== socket.id && m.tgt !== 'mw-test-dummy') { const ts = io.sockets.sockets.get(m.tgt), tp = ts && ts._avPos;
       if (!ts || socketToAvatarRoom[ts.id] !== room || (tp && Date.now() - tp.t < 4000 && Math.hypot(tp.x - m.x, tp.y - m.y) > (S.reach || 240) + 120)) return no('nobody'); }
     // (step 2) REAGENTS: what the spell uses up, from what you carry (where things cost something), unless the panel's 'Spells need no reagents (for testing)'
-    const gated = invGatedRoom(room), key = playerKeyFor(socket.id), reag = !SC && !CAR && Array.isArray(S.uses) && gated && !socket._magicNoReag ? S.uses : null;
-    if (reag) { for (const [it, n] of reag) if (ledger.itemCount(key, it) < n) return no('reagent:' + it); for (const [it, n] of reag) ledger.spendItem(key, it, n); sendInvSync(socket, room); }
+    const gated = invGatedRoom(room), key = playerKeyFor(socket.id), reag = !SC && !CAR && !LINK && Array.isArray(S.uses) && gated && !socket._magicNoReag ? S.uses : null;
+    // (21 CHAINING) …and every next spell's in the chain, all counted together before any is taken
+    { const all = reag ? reag.slice() : []; if (CHN && gated && !socket._magicNoReag) for (const q of CHN) { const SQ = SPELLS.of(q.spell); if (SQ && Array.isArray(SQ.uses)) all.push(...SQ.uses); }
+      if (all.length) { const need = {}; for (const [it, n] of all) need[it] = (need[it] || 0) + n; for (const it in need) if (ledger.itemCount(key, it) < need[it]) return no('reagent:' + it);
+        for (const it in need) ledger.spendItem(key, it, need[it]); sendInvSync(socket, room); } }
     // (5b) A CHUNK: torn out of the ground nearest the pointer, here (nothing to tear: refused, nothing spent)
     let WB = null; if (S.kind === 'waterball') { if (!isFinite(m.tx) || !isFinite(m.ty) || (p && now - p.t < 4000 && Math.hypot(m.tx - p.x, m.ty - p.y) > (S.reach || 320) + 60)) return no('far'); WB = magicWaterGrab(room, +m.tx, +m.ty, S); if (!WB) return no('nothing'); }   // (7b) the liquid taken up
     let CHK = null; if (S.kind === 'chunk') { if (!isFinite(m.tx) || !isFinite(m.ty) || (p && now - p.t < 4000 && Math.hypot(m.tx - p.x, m.ty - p.y) > (S.reach || 320) + 60)) return no('far'); CHK = (!S.soil && !socket._magicHeap && magicBoulderGrab(room, +m.tx, +m.ty, S)) || magicChunkTear(room, +m.tx, +m.ty, S, m.spell); if (!CHK) return no('nothing'); }   // (5b round 5: a loose boulder near the point first)
@@ -29682,13 +29712,20 @@ io.on('connection', (socket) => {
       if (S.kind === 'pool') { PL = magicPoolFind(room, m.x + dx * k, m.y + dy * k, S); if (!PL) return no('water'); }
       else { const st0 = cellsOf(room); ensureFineArrays(room, 1); if (!st0.fineAmt || (st0.fineSub || 1) !== 1) return no('water'); const g = magicWhirlGround(room, m.x + dx * k, m.y + dy * k); if (!g) return no('ground'); WV = { x: m.x + dx * k, gr: Math.round(g.y / TERRAIN_CELL), dir: dx >= 0 ? 1 : -1 }; } }
     if (SC) socket._magicCharge = null;
-    const cd = SC || CAR || socket._magicNoCd ? 0 : SPELLS.cdMs(m.spell, H.catalyst, ML); if (!SC && !CAR) cds[m.spell] = now + cd;   // (4c: × the modifier's; 21 M1: × every one)
+    const cd = SC || CAR || LINK || socket._magicNoCd ? 0 : SPELLS.cdMs(m.spell, H.catalyst, ML); if (!SC && !CAR && !LINK) cds[m.spell] = now + cd;
+    // (21 CHAINING) every spell in the chain goes on its own cooldown now (with its own modifiers) — `CCD` to its caster's screen
+    const CCD = []; if (CHN && !socket._magicNoCd) for (const q of CHN) { const c2 = SPELLS.cdMs(q.spell, H.catalyst, q.mods); cds[q.spell] = Math.max(cds[q.spell] || 0, now + c2); CCD.push([q.spell, c2]); }   // (4c: × the modifier's; 21 M1: × every one)
     const al = Math.hypot(m.ax, m.ay) || 1, id = ++_magicSeq;
     // ⭐ (2026-11-28, the user: a split whirlpool cancelled its own pieces) THE CAST a thing came from (`CASTK`: a carrier's launch, else this one) — the spells kept one (or a few)
     //   a caster at a time count CASTS, not pieces: a new cast still ends your earlier ones, but every piece of one cast (split, cluster, twice) stays
-    const CASTK = CAR && CAR.cast ? CAR.cast : id;
+    const CASTK = CAR && CAR.cast ? CAR.cast : LINK ? LINK.cast : id;
     const out = { id, from: socket.id, spell: m.spell, cat: m.cat, x: Math.round(m.x), y: Math.round(m.y), ax: +(m.ax / al).toFixed(4), ay: +(m.ay / al).toFixed(4), cd, pow: powK };
     if (SC) { out.charge = 1; out.cat = ''; }
+    // (21 CHAINING) the chain its pieces carry (every screen: the motes; its caster's: what to cast where they end) · a next spell's piece it came from, its size share, how faint
+    //   the one it came from was (its hand-over drawn as faint)
+    const CHR = CHN || (LINK && LINK.rest.length ? LINK.rest : null), CNT = LINK ? LINK.cnt : { n: 0 }, LKk = LINK ? LINK.k || 1 : 1;
+    if (CHN) { out.chain = CHN; if (CCD.length) out.ccd = CCD; }
+    if (LINK) { out.link = m.link | 0; out.li = m.li | 0; if (CHR) out.chain = CHR; if (LKk !== 1) out.lk = +LKk.toFixed(3); if (isFinite(m.lf)) out.lf = +Math.max(0.02, Math.min(1, +m.lf)).toFixed(2); }
     // (carriers) every screen flies it as a bolt · …and opens its spell where it landed
     if (FLY) out.car = 1; if (CAR) { out.carried = 1; if (CAR.k && CAR.k !== 1) out.ck = +CAR.k.toFixed(3); }   // (21 Storm: `ck` the carrier's size — each screen's look sized by it)
     if ((S.other && !MINDE) || (S.aim && typeof m.tgt === 'string')) out.tgt = m.tgt;
@@ -29715,7 +29752,7 @@ io.on('connection', (socket) => {
       if (WB) out.wb = { u: WB.u, n: WB.n, cx: WB.cx, cy: WB.cy, from: WB.from };   // (7b)
       if (S.kind === 'jet') out.jg = liqDropCfg.g;   // (7b round 2) the drops' fall, so every screen draws the stream along the arc the real water flies
       out.chan = 1; out.secs = secs; if (!SC && !socket._magicNoCd) cds[m.spell] = now + secs * 1000 + (CAR ? CAR.cd || 0 : cd); }
-    if (S.kind === 'bolt' || shot) { let lf = S.life || 1, g = (S.grav || 0) * 1500, v = S.speed;
+    if (S.kind === 'bolt' || shot) { let TRIG_LAST = null, lf = S.life || 1, g = (S.grav || 0) * 1500, v = S.speed;
       // (4c) a modifier's flight: the follower slower, longer, less pulled down · the lob by its own arc (every screen works out the same) · a split: an id for each piece
       { const F = MDo('mod_follow'); if (F) { lf *= F.lifeK || 1; v *= F.speedK || 1; g *= F.gravK != null ? F.gravK : 1; } }
       const FL0 = SPELLS.modFlight(GENS[0]);   // (M4) the first generation's flight, shared with every screen
@@ -29733,15 +29770,17 @@ io.on('connection', (socket) => {
       const DLm = GENS[0].filter(q => q === 'mod_delay').length * (((SPELLS.modOf('mod_delay') || {}).secs) || 1.5) * 1000;   // (21 M2) DELAYED: it waits where it was cast, each piece put in longer
       const SKf0 = S.freezeN ? Object.assign({}, SK, { cells: S.freezeN, secs: (S.freezeS || 20) * (socket._magicSecsK || 1), ringMs: 60 }) : SK;   // (4e round 2: the chill bolt's freeze — a cell or two)
       const SKf = shot && SPL ? magicModSplitSK(SKf0, Math.pow(SPL.shotK || 0.6, nSp)) : SKf0;   // (21 M1) a split shot's pieces land smaller (M4: each split again smaller)
-      const SKz = SZ0.k !== 1 && shot ? magicModSplitSK(SKf, SZ0.k) : SKf;   // (21 M3) its size
+      const SKz0 = SZ0.k !== 1 && shot ? magicModSplitSK(SKf, SZ0.k) : SKf, SKz = LKk !== 1 && shot ? magicModSplitSK(SKz0, LKk) : SKz0;   // (21 CHAINING: a next spell at its share)   // (21 M3) its size
       // ⭐ (21 M5) TWICE: the whole cast again `gap` s later, a piece put in one more — each launch its own ids (its split copies too), `out.tw` [[the 2nd launch's ids], …];
       //   CHAINS: room for its jumps (`chT` s, `chD` px — modFlight)
       const TWm = SPELLS.modOf('mod_double'), twGap = ((TWm && TWm.gap) || 0.35) * 1000, tw = [];
       for (let k = 1; k <= (FL0.tw || 0) && (tw.length + 2) * ids.length <= 400; k++) { const Lk = []; for (let i = 0; i < ids.length; i++) Lk.push(++_magicSeq); tw.push(Lk); }
       if (tw.length) out.tw = tw;
       // (carriers) what it opens where it lands — its size (bigger / smaller, a split's share)
-      const CARo = FLY ? { cast: id, k: SZ0.k * (SPL ? Math.pow(SPL.shotK || 0.6, nSp) : 1), x0: out.x, cat: m.cat, pow: powK, cd, ax: out.ax, ay: out.ay, shot: m.shot } : null;
-      for (const q of ids) _magicLive.set(q, { cast: id, car: CARo, by: socket.id, room, x: out.x, y: out.y, until: now + lf * 1000 + 800 + DLm + FL0.chT * 1000, reach: vR * lf + 0.5 * g * lf * lf + 64 + FL0.chD, burn: !!S.burn, burnR: S.burnR || 1, burst: S.burst ? +((S.burst.r || 64) * Math.pow(0.6, nSp) * SZ0.k).toFixed(1) : 0, pow: powK, land: shot ? S.kind : S.seed ? 'seed' : S.freezeN ? 'freeze' : null, ax: out.ax, ay: out.ay, chill: S.freezeN ? 1 : 0, SK: SKz, spell: m.spell, steer: ['mod_follow', 'mod_bounce', 'mod_homing', 'mod_boomerang', 'mod_orbit', 'mod_hang', 'mod_chain', 'mod_double'].some(q => MS.has(q)) ? 1 : 0, modded: ML.length ? 1 : 0, lux: S.lux || null, luxR: +((S.lux === 'dark' ? S.R || 8 : S.lux === 'snuff' ? S.R || 24 : 0) * SZ0.k).toFixed(1) });
+      const CARo = FLY ? { cast: CASTK, k: LKk * SZ0.k * (SPL ? Math.pow(SPL.shotK || 0.6, nSp) : 1), x0: out.x, cat: m.cat, pow: powK, cd, ax: out.ax, ay: out.ay, shot: m.shot } : null;
+      for (const q of ids) _magicLive.set(q, { cast: CASTK, car: CARo, by: socket.id, room, x: out.x, y: out.y, until: now + lf * 1000 + 800 + DLm + FL0.chT * 1000, reach: vR * lf + 0.5 * g * lf * lf + 64 + FL0.chD, burn: !!S.burn, burnR: S.burnR || 1, burst: S.burst ? +((S.burst.r || 64) * Math.pow(0.6, nSp) * SZ0.k * LKk).toFixed(1) : 0, pow: powK, land: shot ? S.kind : S.seed ? 'seed' : S.freezeN ? 'freeze' : null, ax: out.ax, ay: out.ay, chill: S.freezeN ? 1 : 0, SK: SKz, spell: m.spell, steer: ['mod_follow', 'mod_bounce', 'mod_homing', 'mod_boomerang', 'mod_orbit', 'mod_hang', 'mod_chain', 'mod_double'].some(q => MS.has(q)) ? 1 : 0, modded: ML.length ? 1 : 0, lux: S.lux || null, luxR: +((S.lux === 'dark' ? S.R || 8 : S.lux === 'snuff' ? S.R || 24 : 0) * SZ0.k * LKk).toFixed(1) });
+      // (21 CHAINING) each piece's SHARE of the cast — its size (`shK`) and strength (`shP`): a next spell from it is cast at that share
+      for (const q of ids) { const L0 = _magicLive.get(q); if (L0) { L0.shK = LKk * (SPL ? Math.pow(SPL.shotK || 0.6, nSp) : 1); L0.shP = powK * (SPL ? Math.pow(SPL.dmgK || 0.45, nSp) : 1); } }
       // ⭐ (21 M2; M3 generations; M3 round 2 — the user: as much freedom as is practical; split and cluster stack either way, each smaller and weaker) CLUSTER: for each one
       //   that flies (the spell and its split copies), an id for each of its pieces — where it ends they burst out (every screen from its 'magic-end'), each kept here as a smaller
       //   one of it: a burst × 0.4, a shot's size × `shotK`; their time is THEIR generation's (its bounce, follower, delay). A generation that SPLITS gives each piece its copies
@@ -29758,13 +29797,16 @@ io.on('connection', (socket) => {
             // (M5) a generation put in twice: each piece followed by another from the same burst (`tw` more pieces each, later)
             for (let i = 0; i < (CLm.n || 5) * (1 + (SZn.tw || 0)) && budget > 0; i++, budget--) { const c = ++_magicSeq; a.push(c);
               const L1 = Object.assign({}, L0, { until: L0.until + (lfP + 0.8) * 1000 + dl + 1500 + (SZn.tw || 0) * twGap + SZn.chT * 1000, reach: L0.reach + Math.max(v * (CLm.speedK || 0.55) * lfP * 1.5 * Math.max(1, SZn.sp) * SZn.accHi, has('mod_arc') ? 1200 : 0) + 64 + (SZn.add ? 900 : 0) + SZn.chD, burst: L0.burst ? +(L0.burst * 0.4 * SZn.k).toFixed(1) : 0, luxR: +((L0.luxR || 0) * SZn.k).toFixed(1),
-                car: L0.car ? Object.assign({}, L0.car, { k: L0.car.k * (CLm.shotK || 0.4) * SZn.k }) : null, SK: shot ? magicModSplitSK(L0.SK, (CLm.shotK || 0.4) * SZn.k) : L0.SK, steer: ['mod_follow', 'mod_bounce', 'mod_homing', 'mod_boomerang', 'mod_orbit', 'mod_hang', 'mod_chain', 'mod_double'].some(has) ? 1 : 0, modded: 1, piece: 1 });
-              if (has('mod_split') && SPm) { const L2 = Object.assign({}, L1, { burst: L1.burst ? +(L1.burst * Math.pow(0.6, nSpN)).toFixed(1) : 0, SK: shot ? magicModSplitSK(L1.SK, Math.pow(SPm.shotK || 0.6, nSpN)) : L1.SK, car: L1.car ? Object.assign({}, L1.car, { k: L1.car.k * Math.pow(SPm.shotK || 0.6, nSpN) }) : null }), cp = [];
-                Object.assign(L1, { burst: L2.burst, SK: L2.SK, car: L2.car }); for (let j = 1; j < Math.pow(SPm.n || 3, nSpN) && budget > 0; j++, budget--) { const d = ++_magicSeq; cp.push(d); _magicLive.set(d, Object.assign({}, L2)); next.push([d, _magicLive.get(d)]); } spm[c] = cp; }
+                car: L0.car ? Object.assign({}, L0.car, { k: L0.car.k * (CLm.shotK || 0.4) * SZn.k }) : null, shK: (L0.shK || 1) * (CLm.shotK || 0.4), shP: (L0.shP || 1) * (CLm.dmgK || 0.5), SK: shot ? magicModSplitSK(L0.SK, (CLm.shotK || 0.4) * SZn.k) : L0.SK, steer: ['mod_follow', 'mod_bounce', 'mod_homing', 'mod_boomerang', 'mod_orbit', 'mod_hang', 'mod_chain', 'mod_double'].some(has) ? 1 : 0, modded: 1, piece: 1 });
+              if (has('mod_split') && SPm) { const L2 = Object.assign({}, L1, { burst: L1.burst ? +(L1.burst * Math.pow(0.6, nSpN)).toFixed(1) : 0, SK: shot ? magicModSplitSK(L1.SK, Math.pow(SPm.shotK || 0.6, nSpN)) : L1.SK, car: L1.car ? Object.assign({}, L1.car, { k: L1.car.k * Math.pow(SPm.shotK || 0.6, nSpN) }) : null, shK: (L1.shK || 1) * Math.pow(SPm.shotK || 0.6, nSpN), shP: (L1.shP || 1) * Math.pow(SPm.dmgK || 0.45, nSpN) }), cp = [];
+                Object.assign(L1, { burst: L2.burst, SK: L2.SK, car: L2.car, shK: L2.shK, shP: L2.shP }); for (let j = 1; j < Math.pow(SPm.n || 3, nSpN) && budget > 0; j++, budget--) { const d = ++_magicSeq; cp.push(d); _magicLive.set(d, Object.assign({}, L2)); next.push([d, _magicLive.get(d)]); } spm[c] = cp; }
               _magicLive.set(c, L1); next.push([c, L1]); }
             map[q] = a; }
           layer = next; }
+        TRIG_LAST = layer;   // (21 CHAINING) the LAST generation's pieces (the spell and its copies, or its last cluster's pieces)
         if (Object.keys(map).length) out.cl = map; if (Object.keys(spm).length) out.sp = spm; }
+      // (21 CHAINING) the last generation's pieces carry the first link (and the links after it)
+      if (CHR && TRIG_LAST) for (const [, L1] of TRIG_LAST) if (L1) L1.trig = { link: CHR[0], rest: CHR.slice(1), cast: CASTK, cnt: CNT };
       while (_magicLive.size > 1536) _magicLive.delete(_magicLive.keys().next().value); }
     if (S.kind === 'spark') igniteBox(room, out.x, out.y, TERRAIN_CELL);
     // ⭐ (step 6a) KINDLE: what burns at the caster's point (short of the first rock on the way — their game's) catches, no further than its reach (held to it above)
@@ -30244,6 +30286,8 @@ io.on('connection', (socket) => {
     if (isFinite(m.nx) && isFinite(m.ny)) { UU.nx = +Math.max(-1, Math.min(1, +m.nx)).toFixed(3); UU.ny = +Math.max(-1, Math.min(1, +m.ny)).toFixed(3); }   // (M3 round 2) the face it struck — a cluster bursts out from it   // (21 M2) the way it was going — a cluster bursts back from it
     if (Date.now() > L.until || Math.hypot(m.x - L.x, m.y - L.y) > L.reach) return;
     // (carriers) it opens its spell where it ended
+    // (21 CHAINING) a piece carrying a trigger: armed for the next spell (its own end below goes on as ever — A does what it does first)
+    if (L.trig && !m.lost && SPELLS.trigFires(L.trig.link.t, { air: !!m.air })) magicLinkArm(socket, L, m);
     if (L.car) { magicCarryOpen(L, m, UU); return; }
     // ⭐ (magic 20a) A CARRIER OF LIGHT ends — on rock, a body, at its pointer or in the air: a FLASH bursts there (each screen whites out its own player, as a flash-bang's);
     //   a mote of DARKNESS opens into its ball there, a DAYLIGHT's sun hangs there (kept here: arrivals, dispel)
