@@ -3824,9 +3824,10 @@ let _magicSeq = 0; const _magicLive = new Map();   // (magic step 1) bolts in th
 //   link's spell + modifiers, exactly), from about where (`x`, `y`), at what share (`k` its size, `pow` its strength — the piece's share of the cast: split, cluster; a burst's
 //   small ones less), the links after it (`rest`), the cast it all came from (`cast` — counted as ONE cast by spells kept a few a caster), and the whole chain's count (`cnt`, a
 //   safety stop at 400 spells). Everything was checked and paid at the first cast.
-function magicLinkArm(socket, L, m) { const T = L.trig, LT = socket._magicLinks || (socket._magicLinks = new Map()), now = Date.now(); for (const [k, q] of LT) if (now > q.until) LT.delete(k);
+//   (batch 2) keyed by the piece AND the firing (`q`: 0 where it ended, 1, 2 … along its way — 'magic-trig'), so one piece may arm many
+function magicLinkArm(socket, L, m, q) { const T = L.trig, LT = socket._magicLinks || (socket._magicLinks = new Map()), now = Date.now(); for (const [k, q] of LT) if (now > q.until) LT.delete(k);
   const BU = T.link.t === 'trig_burst' ? SPELLS.trigBurst(T.link.n) : null, k = (L.shK || 1) * (BU ? BU.k : 1), pow = (L.shP || L.pow || 1) * (BU ? BU.powK : 1);
-  LT.set(m.id | 0, { room: L.room, link: T.link, rest: T.rest, cast: T.cast, cnt: T.cnt, x: +m.x, y: +m.y, k, pow, left: BU ? BU.n : 1, until: now + 5000 });
+  LT.set((m.id | 0) + ':' + (q | 0), { room: L.room, link: T.link, rest: T.rest, cast: T.cast, cnt: T.cnt, x: +m.x, y: +m.y, k, pow, left: BU ? BU.n : 1, until: now + 5000 });
   while (LT.size > 2000) LT.delete(LT.keys().next().value); }
 function magicCarryOpen(L, m, UU) { const x = Math.round(+m.x), y = Math.round(+m.y), C = L.car;
   io.to(L.room).emit('magic-end', Object.assign({}, UU, { id: m.id, x, y, air: m.air ? 1 : 0, land: 'car', spell: L.spell, from: L.by, pl: typeof m.pl === 'string' ? m.pl.slice(0, 40) : undefined }));
@@ -29584,10 +29585,10 @@ io.on('connection', (socket) => {
     // ⭐⭐ (21, CHAINING) THE NEXT SPELL OF A CHAIN (`link` = the piece it comes from): exactly the spell and modifiers that link holds, from about where that piece ended,
     //   within its time and count — nothing asked again (known, cooldown, reagents, catalyst, how far from you: all checked and paid at the first cast); its share of the
     //   cast's size and strength (`LINK.k`, `LINK.pow`); refused silently
-    let LINK = null; if (!CAR && m.link != null) { const LT = socket._magicLinks, q = LT && LT.get(m.link | 0);
+    let LINK = null; if (!CAR && m.link != null) { const LKY = (m.link | 0) + ':' + (m.lq | 0), LT = socket._magicLinks, q = LT && LT.get(LKY);
       if (!q || Date.now() > q.until || q.left <= 0 || q.room !== room || m.spell !== q.link.spell || JSON.stringify(Array.isArray(m.mods) ? m.mods : []) !== JSON.stringify(q.link.mods || [])
         || !isFinite(m.x) || !isFinite(m.y) || Math.hypot(+m.x - q.x, +m.y - q.y) > 48 || q.cnt.n >= 400) return;
-      q.left--; q.cnt.n++; if (q.left <= 0) LT.delete(m.link | 0); LINK = q; }
+      q.left--; q.cnt.n++; if (q.left <= 0) LT.delete(LKY); LINK = q; }
     const S0 = SPELLS.of(m.spell); if (!S0) return no('unknown');
     const FLY = !!S0.car && !CAR && m.car !== 0, S = FLY ? Object.assign({}, S0, { kind: 'bolt', chan: false, carK: S0.kind }) : CAR && CAR.k !== 1 ? magicCarScale(S0, CAR.k) : S0;
     const o = typeof m.cat === 'string' && roomObjects[room] ? roomObjects[room].get(m.cat) : null, H = o && o.type === 'stamp' && HELD.of(o.look);
@@ -29725,7 +29726,7 @@ io.on('connection', (socket) => {
     //   the one it came from was (its hand-over drawn as faint)
     const CHR = CHN || (LINK && LINK.rest.length ? LINK.rest : null), CNT = LINK ? LINK.cnt : { n: 0 }, LKk = LINK ? LINK.k || 1 : 1;
     if (CHN) { out.chain = CHN; if (CCD.length) out.ccd = CCD; }
-    if (LINK) { out.link = m.link | 0; out.li = m.li | 0; out.lt = LINK.link.t; if (CHR) out.chain = CHR; if (LKk !== 1) out.lk = +LKk.toFixed(3); if (isFinite(m.lf)) out.lf = +Math.max(0.02, Math.min(1, +m.lf)).toFixed(2); }
+    if (LINK) { out.link = m.link | 0; out.li = m.li | 0; if (m.lq | 0) out.lq = m.lq | 0; out.lt = LINK.link.t; if (CHR) out.chain = CHR; if (LKk !== 1) out.lk = +LKk.toFixed(3); if (isFinite(m.lf)) out.lf = +Math.max(0.02, Math.min(1, +m.lf)).toFixed(2); }
     // (carriers) every screen flies it as a bolt · …and opens its spell where it landed
     if (FLY) out.car = 1; if (CAR) { out.carried = 1; if (CAR.k && CAR.k !== 1) out.ck = +CAR.k.toFixed(3); }   // (21 Storm: `ck` the carrier's size — each screen's look sized by it)
     if ((S.other && !MINDE) || (S.aim && typeof m.tgt === 'string')) out.tgt = m.tgt;
@@ -29806,7 +29807,7 @@ io.on('connection', (socket) => {
         TRIG_LAST = layer;   // (21 CHAINING) the LAST generation's pieces (the spell and its copies, or its last cluster's pieces)
         if (Object.keys(map).length) out.cl = map; if (Object.keys(spm).length) out.sp = spm; }
       // (21 CHAINING) the last generation's pieces carry the first link (and the links after it)
-      if (CHR && TRIG_LAST) for (const [, L1] of TRIG_LAST) if (L1) L1.trig = { link: CHR[0], rest: CHR.slice(1), cast: CASTK, cnt: CNT };
+      if (CHR && TRIG_LAST) { const ST = SPELLS.trigStretch(ML); for (const [, L1] of TRIG_LAST) if (L1) L1.trig = { link: CHR[0], rest: CHR.slice(1), cast: CASTK, cnt: CNT, t0: now, st: ST, n: 0 }; }   // (batch 2: `t0`, `st` the stretch, `n` fired along the way)
       while (_magicLive.size > 1536) _magicLive.delete(_magicLive.keys().next().value); }
     if (S.kind === 'spark') igniteBox(room, out.x, out.y, TERRAIN_CELL);
     // ⭐ (step 6a) KINDLE: what burns at the caster's point (short of the first rock on the way — their game's) catches, no further than its reach (held to it above)
@@ -30279,6 +30280,19 @@ io.on('connection', (socket) => {
     const x = Math.max(q.x - side, Math.min(q.x + side, +m.x)), y = Math.max(q.top, Math.min(q.gy + TERRAIN_CELL, +m.y));
     magicSkyStrikeDo(m.id, q, x, y, isFinite(m.fy) ? +m.fy : null, typeof m.pl === 'string' && m.pl.length < 64 ? m.pl : null);
   });
+  // ⭐⭐ (magic 21, CHAINING BATCH 2 — 2026-11-29) A TRIGGER ALONG THE WAY fired (after a time, further along, on a body, each bounce, out of a wall, top of its lob, again and
+  //   again): its caster's game says where (`x`, `y`) and which firing (`k`, 1, 2 …); the piece flies on. Checked: still in the air and theirs, the trigger its own link, about
+  //   where it could be, not before its time (a little slack), no more firings than it may make (`SPELLS.trigMost`; the chain's 400 too). Then armed as at an end
+  socket.on('magic-trig', (m) => {
+    const L = m && _magicLive.get(m.id), T = L && L.trig; if (!T || L.by !== socket.id || socketToAvatarRoom[socket.id] !== L.room || !isFinite(m.x) || !isFinite(m.y)) return;
+    if (m.t !== T.link.t || !SPELLS.trigOnWay(T.link.t) || (m.k | 0) !== (T.n | 0) + 1) return;
+    const now = Date.now(); if (now > L.until || Math.hypot(m.x - L.x, m.y - L.y) > L.reach || T.cnt.n >= 400) return;
+    if ((T.n | 0) >= SPELLS.trigMost(T.link.t, (L.until - T.t0) / 1000)) return;
+    const A = SPELLS.trigAt(T.link.t, T.st), kind = SPELLS.trigKind(T.link.t);
+    if (kind === 'time' && now < T.t0 + A.secs * 1000 - 250) return;
+    if (kind === 'again' && now < T.t0 + (m.k | 0) * A.every * 1000 - 250) return;
+    T.n = m.k | 0; magicLinkArm(socket, L, m, T.n);
+  });
   socket.on('magic-hit', (m) => {
     const L = m && _magicLive.get(m.id); if (!L || L.by !== socket.id || !isFinite(m.x) || !isFinite(m.y)) return;
     _magicLive.delete(m.id);
@@ -30287,7 +30301,7 @@ io.on('connection', (socket) => {
     if (Date.now() > L.until || Math.hypot(m.x - L.x, m.y - L.y) > L.reach) return;
     // (carriers) it opens its spell where it ended
     // (21 CHAINING) a piece carrying a trigger: armed for the next spell (its own end below goes on as ever — A does what it does first)
-    if (L.trig && !m.lost && SPELLS.trigFires(L.trig.link.t, { air: !!m.air })) magicLinkArm(socket, L, m);
+    if (L.trig && !m.lost && SPELLS.trigFires(L.trig.link.t, { air: !!m.air, pl: m.pl != null && m.pl !== '', early: !L.trig.n })) magicLinkArm(socket, L, m, 0);
     if (L.car) { magicCarryOpen(L, m, UU); return; }
     // ⭐ (magic 20a) A CARRIER OF LIGHT ends — on rock, a body, at its pointer or in the air: a FLASH bursts there (each screen whites out its own player, as a flash-bang's);
     //   a mote of DARKNESS opens into its ball there, a DAYLIGHT's sun hangs there (kept here: arrivals, dispel)

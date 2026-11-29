@@ -969,7 +969,7 @@
     mod_explode:    { name: 'Bursts on hitting', keys: [U, D], rune: [7, 4], fits: ['fly', 'strike'], hit: 1, rep: 0, cdK: 1.5, learn: 3, r: 26, more: 0.6, dmgK: 0.6, f: 7 },
     mod_double:     { name: 'Twice', keys: [R, R], rune: [0, 4], fits: ['fly', 'strike'], rep: 0, cdK: 1.75, learn: 3, gap: 0.35 },
     mod_trail:      { name: 'Leaves a trail', keys: [L, R], rune: [6, 5], fits: ['fly'], rep: 0, cdK: 1.5, learn: 3, secs: 3, gap: 7 },
-    mod_lasting:    { name: 'Lasts longer', keys: [R, R], rune: [2, 4], fits: ['fly'], later: ['thrown', 'held', 'placed', 'round', 'self'], rep: 0, cdK: 1.5, learn: 3, k: 1.6 },   // (21 M1 round 3, the user: a firebolt flies longer before it fizzles — with follows, longer steered)
+    mod_lasting:    { name: 'Lasts longer', keys: [R, R], rune: [2, 4], fits: ['fly'], later: ['thrown', 'held', 'placed', 'round', 'self'], rep: 0, cdK: 1.5, learn: 3, k: 1.6, trigK: 1.6 },   // (21 CHAINING batch 2, the user: `trigK` stretches after a time / further along on the piece it is on) (21 M1 round 3, the user: a firebolt flies longer before it fizzles — with follows, longer steered)
     // ⭐⭐ (21, CHAINING — 2026-11-29, kickoff §'STEP 21' '⭐⭐ CHAINING (TRIGGERS)') TRIGGERS: their OWN kind of piece, never a modifier (`fits` none — `modsOk` refuses them). Typed
     //   after a spell and its modifiers, a trigger chains into the NEXT SPELL (a whole one: school · your own key · word · tier, then its modifiers): A · A's pieces · trigger · B
     //   · B's pieces · (trigger · C …). Kept in this table only so they are learnt, paged and practised as modifiers are. `trig` = when B goes (`trigFires`):
@@ -981,6 +981,25 @@
     //   may come — so a trigger is never repeated (`rep: 1`); 'more of it' comes from B's own modifiers: split on B, …)
     trig_burst: { name: 'Bursts into', trig: 'burst', keys: [U, D], rune: [0, 2], fits: [], rep: 1, cdK: 1, learn: 3, n: 5, more: 3, k: 0.4, powK: 0.5, fan: 150 },
     trig_let:   { name: 'When you let go', trig: 'let', keys: [U, U], rune: [6, 2], fits: [], rep: 1, cdK: 1, learn: 3 },
+    // ⭐⭐ (21 CHAINING, BATCH 2 — 2026-11-29, the user's picks) …and the ones along the way. `trig`:
+    //   out     A runs out in the air (its time is up, or it fizzles on a ward dome) — A ends there and B goes on its way
+    //   time    `secs` after the piece set off — A GOES ON; ended sooner: B from where it ended. × `trigK` of each modifier on A's pieces (lasts longer: × 1.6 a piece)
+    //   along   once it has flown `px` along its way (the same spot at any speed) — A goes on; ended sooner: from where it ended; × `trigK` as `time`
+    //   body    each body it strikes: passed through (pierces), jumped to (chains), the last it ends on — A goes on; that body is B's first strike
+    //   bounce  each bounce — A goes on; B the way it bounces off
+    //   wall    where it comes out of a wall (through walls) — A goes on
+    //   top     where its lob stops rising — A goes on; B level, A's way
+    //   again   every `every` s along its way — A goes on
+    //   (the user: freedom — each goes on any spell that may be first; one whose moment never comes (no bounces, never rising) simply never fires. No short / long versions:
+    //   'when you let go' already gives any moment, and lasts longer stretches time / along)
+    trig_out:    { name: 'Runs out', trig: 'out', keys: [D, U], rune: [8, 6], fits: [], rep: 1, cdK: 1, learn: 3 },
+    trig_time:   { name: 'After a time', trig: 'time', keys: [R, U], rune: [2, 8], fits: [], rep: 1, cdK: 1, learn: 3, secs: 0.8 },
+    trig_along:  { name: 'Further along', trig: 'along', keys: [R, D], rune: [0, 8], fits: [], rep: 1, cdK: 1, learn: 3, px: 480 },
+    trig_body:   { name: 'On a body', trig: 'body', keys: [L, D], rune: [4, 8], fits: [], rep: 1, cdK: 1, learn: 3 },
+    trig_bounce: { name: 'Each bounce', trig: 'bounce', keys: [L, U], rune: [6, 4], fits: [], rep: 1, cdK: 1, learn: 3 },
+    trig_wall:   { name: 'Out of a wall', trig: 'wall', keys: [L, R], rune: [3, 5], fits: [], rep: 1, cdK: 1, learn: 3 },
+    trig_top:    { name: 'Top of its lob', trig: 'top', keys: [L, L], rune: [6, 1], fits: [], rep: 1, cdK: 1, learn: 3 },
+    trig_again:  { name: 'Again and again', trig: 'again', keys: [U, R], rune: [0, 7], fits: [], rep: 1, cdK: 1, learn: 3, every: 0.5 },
   };
   // (21 M1) THE MODIFIERS TO COME — no keys, no page, not castable: only the rules (`modFits`, `modClash`, `modsOk`) know them, so what is built now already leaves room for them
   const MOD_PLAN = {
@@ -998,7 +1017,8 @@
   //   path steering it · many more of it · seen how it is seen · wait holding it back · size · pace its speed · fall its weight · wall at rock · body at a body · more anything else
   const MOD_FAM = { mod_follow: 'path', mod_arc: 'path', mod_homing: 'path', mod_boomerang: 'path', mod_orbit: 'path', mod_wavy: 'path', mod_split: 'many', mod_cluster: 'many', mod_double: 'many',
     mod_faint: 'seen', mod_delay: 'wait', mod_hang: 'wait', mod_bigger: 'size', mod_smaller: 'size', mod_faster: 'pace', mod_slower: 'pace', mod_accel: 'pace', mod_heavy: 'fall', mod_weightless: 'fall',
-    mod_bounce: 'wall', mod_thru: 'wall', mod_pierce: 'body', mod_chain: 'body', mod_explode: 'body', mod_trail: 'more', trig_hit: 'trig', trig_burst: 'trig', trig_let: 'trig', mod_lasting: 'more' };
+    mod_bounce: 'wall', mod_thru: 'wall', mod_pierce: 'body', mod_chain: 'body', mod_explode: 'body', mod_trail: 'more', trig_hit: 'trig', trig_burst: 'trig', trig_let: 'trig', mod_lasting: 'more',
+    trig_out: 'trig', trig_time: 'trig', trig_along: 'trig', trig_body: 'trig', trig_bounce: 'trig', trig_wall: 'trig', trig_top: 'trig', trig_again: 'trig' };
   for (const id in MOD_FAM) { const M = modAny(id); if (M) M.fam = MOD_FAM[id]; }
   // ⭐ (21 M2) EACH FAMILY'S OPENING — two keys (never an up first) and a stroke across the grid, as a school's: steering → ↑ up and away · more of it ← → spread · how it is seen
   //   ← ← · holding back ↓ ← · size → ← · speed → → · weight ↓ ↓ · at rock ↓ → · at a body → ↓ · anything else ↓ ↑. The STROKES (one straight line each, starting only on 1 or 3 or 4: every other point
@@ -1063,7 +1083,21 @@
       if (n < 1 || n > 50 || (M.rep !== 0 && n > (M.rep || 1)) || !Array.isArray(L.mods) || !modsOk(L.spell, L.mods)) return false; }
     return true; };
   // does a trigger fire where its spell ended? `e.air` = it ran out in the air (or was let go there)
-  const trigFires = (t, e) => { const M = isTrig(t) ? MODS[t] : null; if (!M) return false; if (M.trig === 'let') return true; return !(e && e.air); };
+  //   (batch 2) `e.pl` = it ended on a body · `e.early` = it ended before its moment along the way (after a time / further along not yet fired)
+  const trigFires = (t, e) => { const M = isTrig(t) ? MODS[t] : null; if (!M) return false; const k = M.trig, E = e || {};
+    if (k === 'let') return true; if (k === 'out') return !!E.air; if (k === 'time' || k === 'along') return !!E.early; if (k === 'body') return !!E.pl;
+    if (k === 'hit' || k === 'burst') return !E.air; return false; };
+  // (21 CHAINING batch 2) a trigger that fires WHILE ITS SPELL FLIES ON (its caster's game says where — 'magic-trig') · one that fires once a piece · its kind
+  const TRIG_ON_WAY = ['time', 'along', 'body', 'bounce', 'wall', 'top', 'again'], TRIG_ONCE = ['time', 'along', 'top'];
+  const trigKind = (t) => isTrig(t) ? MODS[t].trig : null;
+  const trigOnWay = (t) => TRIG_ON_WAY.indexOf(trigKind(t)) >= 0;
+  const trigOnce = (t) => TRIG_ONCE.indexOf(trigKind(t)) >= 0;
+  // how much the modifiers on the pieces that carry it stretch a timed / distance trigger (`trigK` each: lasts longer × 1.6) — the LAST generation's (the pieces that carry it)
+  const trigStretch = (mods) => { const G = modGens(mods || []), L = G[G.length - 1] || []; let k = 1; for (const q of L) { const M = modAny(q); if (M && M.trigK) k *= M.trigK; } return k; };
+  // its moment: after `secs`, at `px` along, every `every` s (`st` = `trigStretch` of the pieces' modifiers)
+  const trigAt = (t, st) => { const M = isTrig(t) ? MODS[t] : {}, k = st > 0 ? st : 1; return { secs: (M.secs || 0.8) * k, px: (M.px || 480) * k, every: M.every || 0.5 }; };
+  // the most times one piece may fire it (the server's check): once · every `every` s of its flight (+2) · a high safety stop
+  const trigMost = (t, flightS) => trigOnce(t) ? 1 : trigKind(t) === 'again' ? Math.ceil(Math.max(0, flightS) / trigAt(t).every) + 2 : 64;
   // (the user's rule) at ROCK a next spell that ACTS ON THE ROCK it strikes goes INTO the face; everything else is MIRRORED off it
   const TRIG_INTO = ['change', 'tunnel', 'rot', 'weather', 'falseterr', 'stone', 'vine'];
   const trigInto = (id) => { const S = of(id); return !!S && TRIG_INTO.indexOf(S.kind) >= 0; };
@@ -1361,5 +1395,5 @@
   const learnN = (id) => { if (isMod(id)) return Math.max(1, MODS[id].learn || 3); const S = of(baseOf(id)); return S ? Math.max(1, S.learn || (S.tier ? 5 : 3)) : 0; };
   const tomeOf = (item) => typeof item === 'string' && Object.prototype.hasOwnProperty.call(TOMES, item) ? TOMES[item] : null;
   const scrollOf = (item) => typeof item === 'string' && Object.prototype.hasOwnProperty.call(SCROLLS, item) ? SCROLLS[item] : null;
-  return { CHAIN_MAX, isTrig, chainable, chainOk, trigFires, trigInto, trigBurst, keysChain, SCHOOLS, FORMS, SPELLS, CATALYSTS, TOMES, SCROLLS, MODS, MOD_PLAN, MOD_MAX, MOD_TOTAL, MOD_OPEN, modGens, modFlight, is, of, isMod, modOf, modAny, modFits, modClash, modsOk, modSeqs, modList, delivOf, isShot, arcAim, ownOf, keysOf, runeOf, runeNorm, matchKeys, matchRune, pathFit, runeDist, castable, cdMs, learnN, baseOf, tomeOf, scrollOf };
+  return { CHAIN_MAX, isTrig, chainable, chainOk, trigFires, trigInto, trigBurst, trigKind, trigOnWay, trigOnce, trigStretch, trigAt, trigMost, keysChain, SCHOOLS, FORMS, SPELLS, CATALYSTS, TOMES, SCROLLS, MODS, MOD_PLAN, MOD_MAX, MOD_TOTAL, MOD_OPEN, modGens, modFlight, is, of, isMod, modOf, modAny, modFits, modClash, modsOk, modSeqs, modList, delivOf, isShot, arcAim, ownOf, keysOf, runeOf, runeNorm, matchKeys, matchRune, pathFit, runeDist, castable, cdMs, learnN, baseOf, tomeOf, scrollOf };
 });
