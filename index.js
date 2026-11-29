@@ -29725,7 +29725,7 @@ io.on('connection', (socket) => {
     //   the one it came from was (its hand-over drawn as faint)
     const CHR = CHN || (LINK && LINK.rest.length ? LINK.rest : null), CNT = LINK ? LINK.cnt : { n: 0 }, LKk = LINK ? LINK.k || 1 : 1;
     if (CHN) { out.chain = CHN; if (CCD.length) out.ccd = CCD; }
-    if (LINK) { out.link = m.link | 0; out.li = m.li | 0; if (CHR) out.chain = CHR; if (LKk !== 1) out.lk = +LKk.toFixed(3); if (isFinite(m.lf)) out.lf = +Math.max(0.02, Math.min(1, +m.lf)).toFixed(2); }
+    if (LINK) { out.link = m.link | 0; out.li = m.li | 0; out.lt = LINK.link.t; if (CHR) out.chain = CHR; if (LKk !== 1) out.lk = +LKk.toFixed(3); if (isFinite(m.lf)) out.lf = +Math.max(0.02, Math.min(1, +m.lf)).toFixed(2); }
     // (carriers) every screen flies it as a bolt · …and opens its spell where it landed
     if (FLY) out.car = 1; if (CAR) { out.carried = 1; if (CAR.k && CAR.k !== 1) out.ck = +CAR.k.toFixed(3); }   // (21 Storm: `ck` the carrier's size — each screen's look sized by it)
     if ((S.other && !MINDE) || (S.aim && typeof m.tgt === 'string')) out.tgt = m.tgt;
