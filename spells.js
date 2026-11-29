@@ -1000,6 +1000,14 @@
     trig_wall:   { name: 'Out of a wall', trig: 'wall', keys: [L, R], rune: [3, 5], fits: [], rep: 1, cdK: 1, learn: 3 },
     trig_top:    { name: 'Top of its lob', trig: 'top', keys: [L, L], rune: [6, 1], fits: [], rep: 1, cdK: 1, learn: 3 },
     trig_again:  { name: 'Again and again', trig: 'again', keys: [U, R], rune: [0, 7], fits: [], rep: 1, cdK: 1, learn: 3, every: 0.5 },
+    // ⭐⭐ (21 CHAINING, BATCH 3 — 2026-11-29, the user's picks) A BODY NEAR, A MINE: the spell ends as ever, and the next spell(s) WAIT on that spot `secs`, armed after `arm` s;
+    //   the first body within `r` px (× the size of the pieces carrying it — bigger, smaller) sets it off: you too (the 'your own spells strike you' switch), the dummy, anyone.
+    //   The next spell goes from the mine towards that body. `most` a caster (the oldest fades). The server keeps each (every screen sees it, sent on joining)
+    trig_mine:   { name: 'A body near, a mine', trig: 'mine', keys: [D, R], rune: [2, 6], fits: [], rep: 1, cdK: 1, learn: 3, secs: 30, arm: 0.6, r: 60, most: 30 },
+    //   AND — not a trigger, but read in a trigger's slot: the next spell goes AT THE SAME MOMENT, from the same place, the same way as the one before it. At the start: two
+    //   (or more) spells from your hand at once; after a trigger: … trigger · B · And · C = C leaves with B. 🟥 A trigger binds tighter than And (× before +): what follows rides
+    //   on the LAST spell typed (`chainGroup`)
+    trig_and:    { name: 'And', trig: 'and', keys: [R, R], rune: [1, 3], fits: [], rep: 1, cdK: 1, learn: 3 },
   };
   // (21 M1) THE MODIFIERS TO COME — no keys, no page, not castable: only the rules (`modFits`, `modClash`, `modsOk`) know them, so what is built now already leaves room for them
   const MOD_PLAN = {
@@ -1018,7 +1026,7 @@
   const MOD_FAM = { mod_follow: 'path', mod_arc: 'path', mod_homing: 'path', mod_boomerang: 'path', mod_orbit: 'path', mod_wavy: 'path', mod_split: 'many', mod_cluster: 'many', mod_double: 'many',
     mod_faint: 'seen', mod_delay: 'wait', mod_hang: 'wait', mod_bigger: 'size', mod_smaller: 'size', mod_faster: 'pace', mod_slower: 'pace', mod_accel: 'pace', mod_heavy: 'fall', mod_weightless: 'fall',
     mod_bounce: 'wall', mod_thru: 'wall', mod_pierce: 'body', mod_chain: 'body', mod_explode: 'body', mod_trail: 'more', trig_hit: 'trig', trig_burst: 'trig', trig_let: 'trig', mod_lasting: 'more',
-    trig_out: 'trig', trig_time: 'trig', trig_along: 'trig', trig_body: 'trig', trig_bounce: 'trig', trig_wall: 'trig', trig_top: 'trig', trig_again: 'trig' };
+    trig_out: 'trig', trig_time: 'trig', trig_along: 'trig', trig_body: 'trig', trig_bounce: 'trig', trig_wall: 'trig', trig_top: 'trig', trig_again: 'trig', trig_mine: 'trig', trig_and: 'trig' };
   for (const id in MOD_FAM) { const M = modAny(id); if (M) M.fam = MOD_FAM[id]; }
   // ⭐ (21 M2) EACH FAMILY'S OPENING — two keys (never an up first) and a stroke across the grid, as a school's: steering → ↑ up and away · more of it ← → spread · how it is seen
   //   ← ← · holding back ↓ ← · size → ← · speed → → · weight ↓ ↓ · at rock ↓ → · at a body → ↓ · anything else ↓ ↑. The STROKES (one straight line each, starting only on 1 or 3 or 4: every other point
@@ -1077,15 +1085,28 @@
   //   casts a weakened B). CHAINABLE (first or next): a spell that flies and is not held (held / painted / from-you / real thrown things: not yet). A high safety stop only.
   const CHAIN_MAX = 60;
   const isTrig = (id) => isMod(id) && !!MODS[id].trig;
-  const chainable = (id) => { const S = of(id); return !!S && !S.innate && !S.inner && delivOf(S) === 'fly' && !S.chan && S.kind !== 'warddome' && S.kind !== 'nullc'; };
-  const chainOk = (spell, mods, chain) => { if (chain == null) return true; if (!Array.isArray(chain) || chain.length > CHAIN_MAX) return false; if (chain.length && !chainable(spell)) return false;
-    for (const L of chain) { if (!L || typeof L !== 'object' || !isTrig(L.t) || !chainable(L.spell)) return false; const M = MODS[L.t], n = L.n | 0;
-      if (n < 1 || n > 50 || (M.rep !== 0 && n > (M.rep || 1)) || !Array.isArray(L.mods) || !modsOk(L.spell, L.mods)) return false; }
+  //   (batch 3) A HOST — one that may carry a trigger: those, and LIGHTNING (its 'strike'). CHAINABLE — one that may be a next spell (or go with another by And): a host, or
+  //   GUST / PUSH / PULL (they open at the point, the way the next spell goes). A trigger rides on the spell typed just before it, which must be a host; And on anything chainable
+  const chainHost = (id) => { const S = of(id); return !!S && !S.innate && !S.inner && (delivOf(S) === 'fly' || delivOf(S) === 'strike') && !S.chan && S.kind !== 'warddome' && S.kind !== 'nullc'; };
+  const CHAIN_NEXT_KINDS = ['gust', 'push'];
+  const chainable = (id) => { const S = of(id); return chainHost(id) || (!!S && !S.innate && !S.inner && CHAIN_NEXT_KINDS.indexOf(S.kind) >= 0); };
+  const isAnd = (t) => isTrig(t) && MODS[t].trig === 'and';
+  const chainOk = (spell, mods, chain) => { if (chain == null) return true; if (!Array.isArray(chain) || chain.length > CHAIN_MAX) return false; if (chain.length && !chainable(spell)) return false; let prev = spell;
+    for (const L of chain) { if (!L || typeof L !== 'object' || !isTrig(L.t) || !chainable(L.spell)) return false; if (!isAnd(L.t) && !chainHost(prev)) return false; const M = MODS[L.t], n = L.n | 0;
+      if (n < 1 || n > 50 || (M.rep !== 0 && n > (M.rep || 1)) || !Array.isArray(L.mods) || !modsOk(L.spell, L.mods)) return false; prev = L.spell; }
     return true; };
+  // (batch 3) AND's GROUPS: a link and the And links straight after it go together; the links after the group ride on its LAST spell. → [{ L, rest }] (each spell of the group
+  //   and what it carries on — the last: the rest, the others: nothing)
+  const chainGroup = (ch) => { const C = Array.isArray(ch) ? ch : []; let i = 1; while (i < C.length && C[i] && isAnd(C[i].t)) i++; const g = C.slice(0, i), rest = C.slice(i);
+    return g.map((L, j) => ({ L, rest: j === g.length - 1 ? rest : [] })); };
+  // a FIRST cast's chain: the And links at its head go from your hand with it (`hand`, each with what it carries on); the first spell itself carries `carry` (nothing, when an
+  //   And comes first — what follows rides on the last of them). A chain that starts with a trigger: `carry` is all of it
+  const chainHand = (ch) => { const C = Array.isArray(ch) ? ch : []; if (!C.length || !C[0] || !isAnd(C[0].t)) return { hand: [], carry: C }; return { hand: chainGroup([{ t: null }].concat(C)).slice(1), carry: [] }; };
   // does a trigger fire where its spell ended? `e.air` = it ran out in the air (or was let go there)
   //   (batch 2) `e.pl` = it ended on a body · `e.early` = it ended before its moment along the way (after a time / further along not yet fired)
+  //   (batch 3) a mine never fires at the end — the end SETS it (its own path); And is never carried
   const trigFires = (t, e) => { const M = isTrig(t) ? MODS[t] : null; if (!M) return false; const k = M.trig, E = e || {};
-    if (k === 'let') return true; if (k === 'out') return !!E.air; if (k === 'time' || k === 'along') return !!E.early; if (k === 'body') return !!E.pl;
+    if (k === 'mine' || k === 'and') return false; if (k === 'let') return true; if (k === 'out') return !!E.air; if (k === 'time' || k === 'along') return !!E.early; if (k === 'body') return !!E.pl;
     if (k === 'hit' || k === 'burst') return !E.air; return false; };
   // (21 CHAINING batch 2) a trigger that fires WHILE ITS SPELL FLIES ON (its caster's game says where — 'magic-trig') · one that fires once a piece · its kind
   const TRIG_ON_WAY = ['time', 'along', 'body', 'bounce', 'wall', 'top', 'again'], TRIG_ONCE = ['time', 'along', 'top'];
@@ -1105,6 +1126,20 @@
   // (the user's rule) at ROCK a next spell that ACTS ON THE ROCK it strikes goes INTO the face; everything else is MIRRORED off it
   const TRIG_INTO = ['change', 'tunnel', 'rot', 'weather', 'falseterr', 'stone', 'vine'];
   const trigInto = (id) => { const S = of(id); return !!S && TRIG_INTO.indexOf(S.kind) >= 0; };
+  // ⭐⭐ (batch 3) LIGHTNING FIRST: where a trigger on a strike fires. Each fork `F` [tx, ty, zh (the bodies [id, x, y, …]), ze (it ended on rock / liquid)] from (`x0`, `y0`): its
+  //   END (the last body it jumped to, else where its line stopped) — on hit, runs out, bursts into, let go, after a time / further along (it ends before their moment); a MINE
+  //   at each end (`mine`); ON A BODY every body it struck, jumps too. Bounce, out of a wall, top of its lob, again: never. → [{ q (1, 2 …), x, y, ux, uy (its way there),
+  //   air, pl (a body's id), mine }] — the same on the server (arming) and its caster's screen (casting)
+  const zapTrigs = (t, x0, y0, forks) => { const k = isTrig(t) ? MODS[t].trig : null, out = []; if (!k || k === 'and' || !isFinite(x0) || !isFinite(y0)) return out; let q = 0;
+    for (const F of Array.isArray(forks) ? forks : []) { if (!Array.isArray(F) || !isFinite(F[0]) || !isFinite(F[1])) continue; const zh = (Array.isArray(F[2]) ? F[2] : []).filter(h => Array.isArray(h) && isFinite(h[1]) && isFinite(h[2]));
+      const P = [{ x: +x0, y: +y0, pl: null }, { x: +F[0], y: +F[1], pl: null }];
+      for (const h of zh) { const l = P[P.length - 1]; if (Math.hypot(h[1] - l.x, h[2] - l.y) > 3) P.push({ x: +h[1], y: +h[2], pl: String(h[0]) }); else l.pl = String(h[0]); }
+      const way = (i) => { for (let j = i - 1; j >= 0; j--) { const dx = P[i].x - P[j].x, dy = P[i].y - P[j].y, l = Math.hypot(dx, dy); if (l > 0.5) return [dx / l, dy / l]; } return [1, 0]; };
+      const at = (i, o) => { const w = way(i); out.push(Object.assign({ q: ++q, x: Math.round(P[i].x), y: Math.round(P[i].y), ux: +w[0].toFixed(3), uy: +w[1].toFixed(3), air: 0, pl: P[i].pl }, o || {})); };
+      if (k === 'body') { for (let i = 1; i < P.length; i++) if (P[i].pl) at(i); continue; }
+      const e = P.length - 1, air = !F[3] && !zh.length;
+      if (k === 'mine') at(e, { air: air ? 1 : 0, mine: 1 }); else if (trigFires(t, { air, pl: !!P[e].pl, early: true })) at(e, { air: air ? 1 : 0 }); }
+    return out; };
   // a 'burst into' put in `n` times: how many small B's, each one's size and strength, over how wide a fan
   const trigBurst = (n) => { const M = MODS.trig_burst; return { n: (M.n || 5) + (M.more || 3) * Math.max(0, (n | 0) - 1), k: M.k || 0.4, powK: M.powK || 0.5, fan: M.fan || 150 }; };
   // every way the modifiers in `mods` may follow a spell, in every order, up to `most` long (with none first) — for reading a rune drawn freely
@@ -1348,7 +1383,7 @@
       for (const md of MM) { const nl = cm.concat([md]); if (!modsOk(cur, nl, most)) continue; const pc = pieceOf(md); if (!pc) continue; const r2 = raw.concat(pc), want = enc(r2), c = cmp(want);
         const R = ch.length ? rm : nl, C = ch.length ? ch.slice(0, -1).concat([Object.assign({}, ch[ch.length - 1], { mods: nl })]) : ch;
         if (c === 'full') { take(root, R, C); if (canMore(cur, nl)) noteMore(root); } else if (c === 'part') noteMore(root); else if (lead(want)) walk(root, R, C, cur, nl, r2); }
-      if (TT.length && chainable(cur) && ch.length < CHAIN_MAX) for (const tg of TT) walkTrig(root, rm, ch, tg, 1, raw); };
+      if (TT.length && chainable(cur) && ch.length < CHAIN_MAX) for (const tg of TT) if (isAnd(tg) || chainHost(cur)) walkTrig(root, rm, ch, tg, 1, raw); };   // (batch 3: a trigger after a host, And after any)
     const walkTrig = (root, rm, ch, tg, n, raw) => { const pc = pieceOf(tg); if (!pc) return; const r2 = raw.concat(pc), want = enc(r2), c = cmp(want);
       if (c === 'full' || c === 'part') { noteMore(root); return; } if (!lead(want)) return;
       // the same trigger again: more of it
@@ -1399,5 +1434,5 @@
   const learnN = (id) => { if (isMod(id)) return Math.max(1, MODS[id].learn || 3); const S = of(baseOf(id)); return S ? Math.max(1, S.learn || (S.tier ? 5 : 3)) : 0; };
   const tomeOf = (item) => typeof item === 'string' && Object.prototype.hasOwnProperty.call(TOMES, item) ? TOMES[item] : null;
   const scrollOf = (item) => typeof item === 'string' && Object.prototype.hasOwnProperty.call(SCROLLS, item) ? SCROLLS[item] : null;
-  return { CHAIN_MAX, isTrig, chainable, chainOk, trigFires, trigInto, trigBurst, trigKind, trigOnWay, trigOnce, trigStretch, trigAt, trigMost, trigWallAuto, keysChain, SCHOOLS, FORMS, SPELLS, CATALYSTS, TOMES, SCROLLS, MODS, MOD_PLAN, MOD_MAX, MOD_TOTAL, MOD_OPEN, modGens, modFlight, is, of, isMod, modOf, modAny, modFits, modClash, modsOk, modSeqs, modList, delivOf, isShot, arcAim, ownOf, keysOf, runeOf, runeNorm, matchKeys, matchRune, pathFit, runeDist, castable, cdMs, learnN, baseOf, tomeOf, scrollOf };
+  return { CHAIN_MAX, isTrig, isAnd, chainHost, chainable, chainOk, chainGroup, chainHand, zapTrigs, trigFires, trigInto, trigBurst, trigKind, trigOnWay, trigOnce, trigStretch, trigAt, trigMost, trigWallAuto, keysChain, SCHOOLS, FORMS, SPELLS, CATALYSTS, TOMES, SCROLLS, MODS, MOD_PLAN, MOD_MAX, MOD_TOTAL, MOD_OPEN, modGens, modFlight, is, of, isMod, modOf, modAny, modFits, modClash, modsOk, modSeqs, modList, delivOf, isShot, arcAim, ownOf, keysOf, runeOf, runeNorm, matchKeys, matchRune, pathFit, runeDist, castable, cdMs, learnN, baseOf, tomeOf, scrollOf };
 });
