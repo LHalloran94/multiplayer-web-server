@@ -29607,17 +29607,21 @@ io.on('connection', (socket) => {
     const ML = Array.isArray(m.mods) ? m.mods.slice(0, SPELLS.MOD_TOTAL + 1) : m.mod != null ? [m.mod] : [];
     if (ML.length && (SC || S.innate || !ML.every(q => SPELLS.isMod(q)) || !SPELLS.modsOk(m.spell, ML) || (SPELLS.isShot(S) && m.shot === 0) || (S0.car && !FLY))) return no('mod');
     if (!LINK && ML.some(q => !magicKnows(socket, q))) return no('unlearnt');
+    // (21 CHAINING batch 2 round 3, the user) followed by OUT OF A WALL: it goes through walls by itself (`trigWallAuto`) — `ML_IN` the pieces as typed (its cooldown)
+    const ML_IN = ML.slice(); if (!CAR && !LINK && Array.isArray(m.chain) && m.chain[0] && m.chain[0].t === 'trig_wall') { const W = SPELLS.trigWallAuto(m.spell, ML); if (W.length > ML.length) ML.push(...W.slice(ML.length)); }
     // (21 M3) the ORDER: the spell itself takes its first generation (`MS`); each later one goes on the pieces a cluster makes (below)
     const GENS = SPELLS.modGens(ML), MS = new Set(GENS[0]), MDo = (q) => MS.has(q) ? SPELLS.modOf(q) : null, MD = ML.length ? SPELLS.modOf(ML[0]) : null;
     const now = Date.now(), cds = socket._magicCd || (socket._magicCd = {}), left = (cds[m.spell] || 0) - now;
     if (!SC && !CAR && !LINK && left > 120 && !socket._magicNoCd) return no('cooldown', left);
     // ⭐⭐ (21, CHAINING) THE CHAIN after the first spell (`chain`: links { t trigger, n, spell, mods }): allowed together (`chainOk` — every spell one that flies and is not held,
     //   every link's modifiers allowed on its spell), every trigger, spell and modifier in it learnt, every spell's cooldown run out — all before anything is spent
-    let CHN = null; if (!CAR && !LINK && Array.isArray(m.chain) && m.chain.length) {
+    let CHN = null; const AUTO = new Set(); if (!CAR && !LINK && Array.isArray(m.chain) && m.chain.length) {
       const ch = m.chain.slice(0, SPELLS.CHAIN_MAX + 1).map(q => q && typeof q === 'object' ? { t: q.t, n: q.n | 0, spell: q.spell, mods: Array.isArray(q.mods) ? q.mods.slice(0, SPELLS.MOD_TOTAL + 1) : null } : null);
       if (SC || S.innate || !SPELLS.chainOk(m.spell, ML, ch) || (S0.car && !FLY)) return no('chain');
       for (const q of ch) { if (!magicKnows(socket, q.t) || !magicKnows(socket, q.spell) || q.mods.some(md => !magicKnows(socket, md))) return no('unlearnt');
         const lq = (cds[q.spell] || 0) - now; if (lq > 120 && !socket._magicNoCd) { socket.emit('magic-no', { spell: q.spell, why: 'cooldown', left: lq }); return; } }
+      // (batch 2 round 3) a next spell followed by out of a wall goes through walls by itself too (`AUTO`: the links given one — their cooldowns as typed)
+      for (let i = 0; i + 1 < ch.length; i++) if (ch[i + 1].t === 'trig_wall') { const W = SPELLS.trigWallAuto(ch[i].spell, ch[i].mods); if (W.length > ch[i].mods.length) { ch[i].mods = W; AUTO.add(ch[i]); } }
       CHN = ch; }
     if (!isFinite(m.x) || !isFinite(m.y) || !isFinite(m.ax) || !isFinite(m.ay)) return no('bad');
     const p = socket._avPos; if (!CAR && !LINK && p && now - p.t < 4000 && Math.hypot(m.x - p.x, m.y - p.y) > 520) return no('far');
@@ -29713,9 +29717,9 @@ io.on('connection', (socket) => {
       if (S.kind === 'pool') { PL = magicPoolFind(room, m.x + dx * k, m.y + dy * k, S); if (!PL) return no('water'); }
       else { const st0 = cellsOf(room); ensureFineArrays(room, 1); if (!st0.fineAmt || (st0.fineSub || 1) !== 1) return no('water'); const g = magicWhirlGround(room, m.x + dx * k, m.y + dy * k); if (!g) return no('ground'); WV = { x: m.x + dx * k, gr: Math.round(g.y / TERRAIN_CELL), dir: dx >= 0 ? 1 : -1 }; } }
     if (SC) socket._magicCharge = null;
-    const cd = SC || CAR || LINK || socket._magicNoCd ? 0 : SPELLS.cdMs(m.spell, H.catalyst, ML); if (!SC && !CAR && !LINK) cds[m.spell] = now + cd;
+    const cd = SC || CAR || LINK || socket._magicNoCd ? 0 : SPELLS.cdMs(m.spell, H.catalyst, ML_IN); if (!SC && !CAR && !LINK) cds[m.spell] = now + cd;
     // (21 CHAINING) every spell in the chain goes on its own cooldown now (with its own modifiers) — `CCD` to its caster's screen
-    const CCD = []; if (CHN && !socket._magicNoCd) for (const q of CHN) { const c2 = SPELLS.cdMs(q.spell, H.catalyst, q.mods); cds[q.spell] = Math.max(cds[q.spell] || 0, now + c2); CCD.push([q.spell, c2]); }   // (4c: × the modifier's; 21 M1: × every one)
+    const CCD = []; if (CHN && !socket._magicNoCd) for (const q of CHN) { const c2 = SPELLS.cdMs(q.spell, H.catalyst, AUTO.has(q) ? q.mods.slice(0, -1) : q.mods); cds[q.spell] = Math.max(cds[q.spell] || 0, now + c2); CCD.push([q.spell, c2]); }   // (4c: × the modifier's; 21 M1: × every one)
     const al = Math.hypot(m.ax, m.ay) || 1, id = ++_magicSeq;
     // ⭐ (2026-11-28, the user: a split whirlpool cancelled its own pieces) THE CAST a thing came from (`CASTK`: a carrier's launch, else this one) — the spells kept one (or a few)
     //   a caster at a time count CASTS, not pieces: a new cast still ends your earlier ones, but every piece of one cast (split, cluster, twice) stays

@@ -1096,6 +1096,10 @@
   const trigStretch = (mods) => { const G = modGens(mods || []), L = G[G.length - 1] || []; let k = 1; for (const q of L) { const M = modAny(q); if (M && M.trigK) k *= M.trigK; } return k; };
   // its moment: after `secs`, at `px` along, every `every` s (`st` = `trigStretch` of the pieces' modifiers)
   const trigAt = (t, st) => { const M = isTrig(t) ? MODS[t] : {}, k = st > 0 ? st : 1; return { secs: (M.secs || 0.8) * k, px: (M.px || 480) * k, every: M.every || 0.5 }; };
+  // (batch 2 round 3, the user) OUT OF A WALL brings THROUGH WALLS with it: a spell followed by it that has no 'through walls' on the pieces carrying it (its last generation)
+  //   gets one, where it may go (`modsOk`) — else it is left as typed (and simply never fires). Added by the server at the first cast; costs nothing (the cooldown is the typed one)
+  const trigWallAuto = (spell, mods) => { const L = Array.isArray(mods) ? mods : [], G = modGens(L); if ((G[G.length - 1] || []).indexOf('mod_thru') >= 0) return L;
+    const n = L.concat(['mod_thru']); return modsOk(spell, n) ? n : L; };
   // the most times one piece may fire it (the server's check): once · every `every` s of its flight (+2) · a high safety stop
   const trigMost = (t, flightS) => trigOnce(t) ? 1 : trigKind(t) === 'again' ? Math.ceil(Math.max(0, flightS) / trigAt(t).every) + 2 : 64;
   // (the user's rule) at ROCK a next spell that ACTS ON THE ROCK it strikes goes INTO the face; everything else is MIRRORED off it
@@ -1395,5 +1399,5 @@
   const learnN = (id) => { if (isMod(id)) return Math.max(1, MODS[id].learn || 3); const S = of(baseOf(id)); return S ? Math.max(1, S.learn || (S.tier ? 5 : 3)) : 0; };
   const tomeOf = (item) => typeof item === 'string' && Object.prototype.hasOwnProperty.call(TOMES, item) ? TOMES[item] : null;
   const scrollOf = (item) => typeof item === 'string' && Object.prototype.hasOwnProperty.call(SCROLLS, item) ? SCROLLS[item] : null;
-  return { CHAIN_MAX, isTrig, chainable, chainOk, trigFires, trigInto, trigBurst, trigKind, trigOnWay, trigOnce, trigStretch, trigAt, trigMost, keysChain, SCHOOLS, FORMS, SPELLS, CATALYSTS, TOMES, SCROLLS, MODS, MOD_PLAN, MOD_MAX, MOD_TOTAL, MOD_OPEN, modGens, modFlight, is, of, isMod, modOf, modAny, modFits, modClash, modsOk, modSeqs, modList, delivOf, isShot, arcAim, ownOf, keysOf, runeOf, runeNorm, matchKeys, matchRune, pathFit, runeDist, castable, cdMs, learnN, baseOf, tomeOf, scrollOf };
+  return { CHAIN_MAX, isTrig, chainable, chainOk, trigFires, trigInto, trigBurst, trigKind, trigOnWay, trigOnce, trigStretch, trigAt, trigMost, trigWallAuto, keysChain, SCHOOLS, FORMS, SPELLS, CATALYSTS, TOMES, SCROLLS, MODS, MOD_PLAN, MOD_MAX, MOD_TOTAL, MOD_OPEN, modGens, modFlight, is, of, isMod, modOf, modAny, modFits, modClash, modsOk, modSeqs, modList, delivOf, isShot, arcAim, ownOf, keysOf, runeOf, runeNorm, matchKeys, matchRune, pathFit, runeDist, castable, cdMs, learnN, baseOf, tomeOf, scrollOf };
 });
