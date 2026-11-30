@@ -2068,7 +2068,7 @@ function sanitizeLevelCfg(l) {
   if (l.hp && typeof l.hp === 'object') {
     const h = l.hp, o = {};
     const int = (v, lo, hi) => (Number.isFinite(+v) ? Math.max(lo, Math.min(hi, Math.round(+v))) : null);
-    if (h.sys === 'pct' || h.sys === 'both') o.sys = h.sys;   // 'both' = hearts AND a percent that drives the launch
+    if (h.sys === 'pct' || h.sys === 'both' || h.sys === 'body' || h.sys === 'hearts') o.sys = h.sys;   // 'both' = hearts AND a percent that drives the launch · (2026-12-01) 'body' = the body system (client 16zl); 'hearts' kept when CHOSEN (a sandbox that has not chosen plays by the body)
     const DEF = { max: 5, delay: 5, rate: 3, launch: 0, pLaunch: 10, pDelay: 5, pRate: 0, armour: 0 };   // launch 0: hurt no longer means launched further by default (user, 2026-10-05)
     const LIM = { max: [1, 10], delay: [0, 30], rate: [0, 10], launch: [0, 30], pLaunch: [2, 30], pDelay: [0, 30], pRate: [0, 10], armour: [0, 5] };   // armour: hearts of it you start with
     for (const k in DEF) { const v = int(h[k], LIM[k][0], LIM[k][1]); if (v !== null && v !== DEF[k]) o[k] = v; }
