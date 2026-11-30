@@ -29532,6 +29532,9 @@ io.on('connection', (socket) => {
     // (magic 10d round 3) 'Doorways: liquid pours out as a stream'
     socket._magicDoorPour = !!(m && m.pour);
     socket._magicHeap = !!(m && m.boulder === 0);     // (5b round 5: 'A thrown rock chunk stays a loose boulder' off = heaped back into the ground, as before)
+    // (2026-11-30, COMPILING) the way and the weights (Items › Magic 'Compiling …'): `mode` 0 off · 1 a press charges, it leaves when full · 2 held, it locks · 3 held on the
+    //   other button, the cast's own button casts; `ms` / `s` / `m` / `t` / `one` — SPELLS.compNeed
+    { const c = m && m.comp; socket._magicComp = c && typeof c === 'object' && (c.mode | 0) > 0 ? { mode: Math.max(1, Math.min(3, c.mode | 0)), ms: Math.max(0, Math.min(5000, +c.ms || 0)), s: Math.max(0, Math.min(1000, +c.s || 0)), m: Math.max(0, Math.min(1000, +c.m || 0)), t: Math.max(0, Math.min(1000, +c.t || 0)), one: c.one ? 1 : 0 } : null; }
     socket._magicAll = !!(m && m.all); socket._magicNoCd = !!(m && m.nocd);   // (the panel's 'Know every spell' + 'No cooldowns', both for testing)
     socket._magicNoReag = !!(m && m.noreag); socket._magicOwn = !(m && m.own === 0);   // (step 2: 'Spells need no reagents (for testing)'; 'Your own version of each spell' off = the shared core only)
     socket._magicRoom = currentAvatarRoom; socket._magicSecsK = Math.max(0.05, Math.min(5, isFinite(m && m.secs) ? +m.secs / 100 : 1));   // (step 3d: 'Spell changes to the world last (%)', for testing)
@@ -29567,6 +29570,17 @@ io.on('connection', (socket) => {
     socket.emit('magic-practised', { ok: 1, spell: PS, n, need, learnt: n >= need ? 1 : 0 });
     if (n >= need && was < need) magicKnowSend(socket);
   });
+  // ⭐ (2026-11-30, the user: the server should hold to the compile time and the others should see it) COMPILING: the caster says when a charge starts (with the cast as it
+  //   stands — its time worked out HERE, `SPELLS.compNeed`), when its button goes down or up (held ways: up drains it at twice the pace; full, it locks) and when it is dropped.
+  //   The cast is then refused (`magic-no` 'compile') short of its time — the time of the cast as SENT, 10 % + 150 ms allowed for the wire. The others are told each step
+  socket._magicCompAdv = (now) => { const C = socket._comp; if (!C || !C.on) return; const dt = Math.max(0, now - C.at); C.at = now; if (C.locked) return; if (C.mode === 1 || C.down) C.p += dt; else C.p = Math.max(0, C.p - 2 * dt); if (C.mode !== 1 && C.p >= C.need) { C.p = C.need; C.locked = 1; } };
+  socket.on('magic-comp', (m) => {
+    const room = currentAvatarRoom; if (!room || !m) return; const now = Date.now(); if (now - (socket._compT0 || 0) > 1000) { socket._compT0 = now; socket._compN = 0; } if (++socket._compN > 40) return;
+    const W = socket._magicComp, C = socket._comp || (socket._comp = { on: 0, p: 0 }); socket._magicCompAdv(now);
+    if (m.s === 'start') { if (!W || !SPELLS.is(m.spell)) return; C.on = 1; C.p = 0; C.down = 1; C.locked = 0; C.mode = W.mode; C.at = now; C.need = SPELLS.compNeed(m.spell, Array.isArray(m.mods) ? m.mods.slice(0, SPELLS.MOD_TOTAL + 1) : [], Array.isArray(m.chain) ? m.chain.slice(0, SPELLS.CHAIN_MAX + 1) : null, W); }
+    else if (m.s === 'down' || m.s === 'up') { if (!C.on) return; C.down = m.s === 'down' ? 1 : 0; }
+    else if (m.s === 'off') { if (!C.on && m.why !== 'cast') return; C.on = 0; } else return;
+    socket.to(room).emit('magic-comp', { from: socket.id, s: m.s, need: Math.round(C.need || 0), p: Math.round(C.p || 0), mode: C.mode | 0 }); });
   socket.on('magic-state', (m) => {
     const room = currentAvatarRoom; if (!room || !m) return;
     const now = Date.now(); if (now - (socket._magicStT || 0) > 1000) { socket._magicStT = now; socket._magicStN = 0; } if (++socket._magicStN > 30) return;
@@ -29632,6 +29646,9 @@ io.on('connection', (socket) => {
     const GENS = SPELLS.modGens(ML), MS = new Set(GENS[0]), MDo = (q) => MS.has(q) ? SPELLS.modOf(q) : null, MD = ML.length ? SPELLS.modOf(ML[0]) : null;
     const now = Date.now(), cds = socket._magicCd || (socket._magicCd = {}), left = (cds[m.spell] || 0) - now;
     if (!SC && !CAR && !LINK && left > 120 && !socket._magicNoCd) return no('cooldown', left);
+    // (2026-11-30) COMPILING: charged long enough for the cast as sent ('magic-comp' above); the charge is spent by it
+    if (!SC && !CAR && !LINK && !S.innate && socket._magicComp) { const need = SPELLS.compNeed(m.spell, ML_IN, Array.isArray(m.chain) ? m.chain.slice(0, SPELLS.CHAIN_MAX + 1) : null, socket._magicComp);
+      if (need > 0) { socket._magicCompAdv(now); const CC = socket._comp; if (!CC || !CC.on || CC.p < need * 0.9 - 150) { socket._magicCompNo = (socket._magicCompNo | 0) + 1; return no('compile', Math.max(0, Math.round(need - ((CC && CC.on && CC.p) || 0)))); } CC.on = 0; socket._magicCompOk = (socket._magicCompOk | 0) + 1; } }
     // ⭐⭐ (21, CHAINING) THE CHAIN after the first spell (`chain`: links { t trigger, n, spell, mods }): allowed together (`chainOk` — every spell one that flies and is not held,
     //   every link's modifiers allowed on its spell), every trigger, spell and modifier in it learnt, every spell's cooldown run out — all before anything is spent
     let CHN = null; const AUTO = new Set(); if (!CAR && !LINK && Array.isArray(m.chain) && m.chain.length) {
