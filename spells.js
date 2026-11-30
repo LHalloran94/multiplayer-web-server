@@ -406,7 +406,7 @@
       plain: { keys: [L, D, U, R, D], rune: [3, 2, 7, 5, 6] } },
     recall: { name: 'Recall', school: 'space', form: 'stream', tier: 1, cd: 20, stance: 'raise', kind: 'recall', alt: 'mark', chan: true, chanS: 1.5, fx: '#b08cff',
       plain: { keys: [L, D, U, R, U], rune: [3, 2, 7, 5, 8] } },
-    rewind: { name: 'Rewind', school: 'space', form: 'stream', tier: 1, cd: 15, stance: 'raise', kind: 'rewind', learn: 5, car: 1, carThing: 1, speed: 520, life: 1.9, grav: 0, r: 3.5, chan: true, chanS: 40, backPerS: 4, backMax: 20, runMs0: 700, runPxMs: 1.1, runMin: 800, runMax: 3000, fx: '#b08cff',
+    rewind: { name: 'Rewind', tap: { back: 3, cap: 12 }, school: 'space', form: 'stream', tier: 1, cd: 15, stance: 'raise', kind: 'rewind', learn: 5, car: 1, carThing: 1, speed: 520, life: 1.9, grav: 0, r: 3.5, chan: true, chanS: 40, backPerS: 4, backMax: 20, runMs0: 700, runPxMs: 1.1, runMin: 800, runMax: 3000, fx: '#b08cff',
       plain: { keys: [R, R, L, L, U], rune: [8, 2, 0, 1, 6] } },
     // (10c round 2, the user: swap's range 'increased massively' 320 → 1200; call back's 800 → 1600)
     // ⭐ STEP 10c (2026-11-21) SPACE: SWAP (kind 'swap') — you and the loose thing / player nearest the pointer within `reach` change places. CALL BACK (kind 'callback') —
@@ -416,7 +416,7 @@
       plain: { keys: [R, R, L, D, R], rune: [6, 5, 3, 2, 0] } },
     callback: { name: 'Call back', school: 'space', form: 'shaping', tier: 0, cd: 3, stance: 'raise', kind: 'callback', learn: 3, reach: 1600, speed: 16, fx: '#b08cff',
       plain: { keys: [D, R, U, L, R], rune: [3, 0, 8, 2, 5] } },
-    rewind_o: { name: 'Rewind a thing', school: 'space', form: 'touch', tier: 1, cd: 10, stance: 'level', kind: 'rewindobj', inner: 1, chan: true, chanS: 40, reach: 320, backMax: 20, fx: '#b08cff',
+    rewind_o: { name: 'Rewind a thing', tap: { back: 3, cap: 12 }, school: 'space', form: 'touch', tier: 1, cd: 10, stance: 'level', kind: 'rewindobj', inner: 1, chan: true, chanS: 40, reach: 320, backMax: 20, fx: '#b08cff',
       plain: { keys: [R, R, L, L, R], rune: [8, 2, 0, 1, 4] } },
     // ⭐ STEP 10d (2026-11-21) SPACE: DOORWAYS (kind 'doorway') — two casts set two doorways (each at most `reach` px from you, the second at most `pair` px from the first),
     //   open together `secs` s: you, loose things, arrows and bolts go in one and out of the other keeping their speed; liquid flows through, `flow` cells' worth a tick
@@ -497,7 +497,7 @@
     //   into them over `ms` — `cost` off you, `hp` back to them (their own game).
     bloodbolt: { name: 'Blood bolt', school: 'blood', form: 'bolt', tier: 0, cd: 3, stance: 'level', kind: 'bolt', blood: true, cost: 2, learn: 3, speed: 620, life: 3, grav: 0.1, r: 4, dmg: 2.5,
       plain: { keys: [R, D, R, R, U], rune: [2, 3, 7, 5, 1] } },
-    lifedrain: { name: 'Life drain', school: 'blood', form: 'stream', tier: 1, cd: 12, stance: 'level', kind: 'drain', learn: 5, car: 1, carBody: 1, speed: 520, life: 0.6, grav: 0, r: 3.5, other: true, chan: true, chanS: 5, reach: 260, slack: 60, dmg: 0.5, every: 0.5,
+    lifedrain: { name: 'Life drain', tap: { s: 2 }, school: 'blood', form: 'stream', tier: 1, cd: 12, stance: 'level', kind: 'drain', learn: 5, car: 1, carBody: 1, speed: 520, life: 0.6, grav: 0, r: 3.5, other: true, chan: true, chanS: 5, reach: 260, slack: 60, dmg: 0.5, every: 0.5,
       fx: '#b3121f', plain: { keys: [R, D, L, L, U], rune: [8, 5, 3, 7, 1] } },
     transfusion: { name: 'Transfusion', school: 'blood', form: 'touch', tier: 0, cd: 10, stance: 'level', kind: 'transfuse', learn: 3, car: 1, carBody: 1, speed: 520, life: 1.9, grav: 0, r: 3.5, other: true, reach: 240, cost: 2, hp: 2, ms: 1400,
       plain: { keys: [R, D, U, R, R], rune: [6, 3, 1, 5, 2] } },
@@ -539,7 +539,7 @@
     //   through it, what flies into it from outside is stopped.
     wardline: { name: 'Ward line', school: 'wards', form: 'placed', tier: 0, cd: 12, stance: 'level', kind: 'wardline', learn: 3, reach: 300, car: 1, fuse: 1, carReach: 700, speed: 480, life: 1.6, grav: 0, r: 4, secs: 30, high: 16, fx: '#ffd86b',
       plain: { keys: [D, U, L, R, U], rune: [1, 7, 6, 8, 2] } },
-    warddome: { name: 'Ward dome', school: 'wards', form: 'placed', tier: 1, cd: 20, stance: 'level', kind: 'warddome', learn: 5, reach: 320, car: 1, fuse: 1, carReach: 700, speed: 480, life: 1.6, grav: 0, r: 4, chan: true, chanS: 2.5, chargeS: 2.5, Rmin: 56, Rmax: 140, secs: 10, fx: '#ffd86b',
+    warddome: { name: 'Ward dome', tap: { s: 0 }, school: 'wards', form: 'placed', tier: 1, cd: 20, stance: 'level', kind: 'warddome', learn: 5, reach: 320, car: 1, fuse: 1, carReach: 700, speed: 480, life: 1.6, grav: 0, r: 4, chan: true, chanS: 2.5, chargeS: 2.5, Rmin: 56, Rmax: 140, secs: 10, fx: '#ffd86b',
       plain: { keys: [D, R, U, L, L], rune: [1, 7, 6, 8, 5] } },
     // ⭐ STEP 11c (2026-11-22) WARDS AGAINST MAGIC: NULL CIRCLE (kind 'nullc') — a ring of gold glyphs on the ground where you point, `R` px round (18 cells across), and a faint
     //   dome of upright light lines over it, `secs` s: no spell is cast from inside it, its caster's too (the server refuses), a held spell inside ends, a spell bolt fizzles at
@@ -548,7 +548,7 @@
     //   (11c round 3, the user: held to grow as the ward sphere, and bigger — it should stop casting over a large area) the null circle is HELD: from `Rmin` to `Rmax` px over
     //   `chargeS` s, set (and only then at work) on let-go. (round 4, the user: the circle should not stop spells coming in from outside — that is the ward dome's) only
     //   casting inside it is stopped. THE WARD DOME is cast AT THE POINTER (within `reach`): on a body there (yours, another's, the dummy) about its middle, else about the point.
-    nullcircle: { name: 'Null circle', school: 'wards', form: 'placed', tier: 1, cd: 10, stance: 'level', kind: 'nullc', learn: 5, reach: 320, car: 1, lob: 1, lobG: 1000, speed: 600, life: 2.4, grav: 0, r: 4, secs: 60, chan: true, chanS: 3, chargeS: 3, Rmin: 96, Rmax: 240, fx: '#ffd86b',
+    nullcircle: { name: 'Null circle', tap: { s: 0 }, school: 'wards', form: 'placed', tier: 1, cd: 10, stance: 'level', kind: 'nullc', learn: 5, reach: 320, car: 1, lob: 1, lobG: 1000, speed: 600, life: 2.4, grav: 0, r: 4, secs: 60, chan: true, chanS: 3, chargeS: 3, Rmin: 96, Rmax: 240, fx: '#ffd86b',
       plain: { keys: [U, D, R, L, D], rune: [6, 8, 5, 3, 0] } },
     // ⭐ STEP 11d (2026-11-22) WARDS ON PLACES AND THINGS: ALARM (kind 'alarm') — a small gold eye sigil on the ground where you point (faint to others, as the warding rune),
     //   `most` a caster, `secs` s, awake after `armS` s: another player, the test dummy or a loose thing crossing it — a chime for its owner wherever they are, an arrow at the
@@ -756,7 +756,7 @@
     //   (`dmg` + `stunMs`, no fire on a body, what burns on the ground catches; liquid / ore as lightning's, smaller). Its caster's game aims each (`magic-strike` with `st`).
     //   (8a round 3, the user: 'more plentiful and thick … and there should be rain as well') 5 clouds 64 px apart (a bank), each RAINING as the rain cloud does (`ups` units a
     //   second of made water, dried `drySecs` after) from when it has formed until it is let go.
-    thunderstorm: { name: 'Thunderstorm', school: 'storm', form: 'stream', tier: 1, cd: 16, stance: 'level', kind: 'storm', learn: 5, chan: true, chanS: 10, reach: 700, car: 1, speed: 420, life: 1.8, grav: 0, r: 5, fuse: 1, clouds: 5, spread: 64, wide: 14, down: 1, formMs: 1400,
+    thunderstorm: { name: 'Thunderstorm', tap: { s: 5 }, school: 'storm', form: 'stream', tier: 1, cd: 16, stance: 'level', kind: 'storm', learn: 5, chan: true, chanS: 10, reach: 700, car: 1, speed: 420, life: 1.8, grav: 0, r: 5, fuse: 1, clouds: 5, spread: 64, wide: 14, down: 1, formMs: 1400,
       ups: 26, dropV: 6, dropR: 1.1, drySecs: 60, gapMin: 500, gapMax: 1400, side: 10, metalK: 1.8, dmg: 1, metalHurtK: 1.5, stunMs: 250, liqCells: 300, liqDmg: 1, oreCells: 80, fx: '#cfe0ff', plain: { keys: [L, D, L, U, U], rune: [0, 3, 7, 5, 1] } },
     // ⭐ STEP 8b (2026-11-20, STORM — kickoff §'STEP 8'): THUNDERCLAP, kind 'clap' (a burst round you): a flash and a ring of bent air out to `rad` px; every OTHER body in it
     //   thrown back (`push`) and DAZED (`dazeMs` at the middle, less at the edge — stood dizzy, no moving or punching); GLASS within `shatterR` px shatters (pick-ups where things
@@ -771,7 +771,7 @@
     //   over the pointer (in sight), formed from vapour out of the staff as the thunderstorm's; once formed each SNOWS (`cps` grains a second of real snow, as the snow cloud — melted
     //   `meltSecs` after) blown by a WIND away from the caster (`wind` cells a step on each flake); under them (and `lee` px downwind) bodies are pushed by the wind (`windPush`),
     //   loose things blown, and whoever stays `frostS` s is slowed (`slow`) and put out. Let go and it ends.
-    blizzard: { name: 'Blizzard', school: 'frost', form: 'stream', tier: 1, cd: 16, stance: 'level', kind: 'blizzard', learn: 5, chan: true, chanS: 10, reach: 700, car: 1, speed: 420, life: 1.8, grav: 0, r: 5, fuse: 1, clouds: 4, spread: 76, wide: 14, down: 1, formMs: 1400,
+    blizzard: { name: 'Blizzard', tap: { s: 5 }, school: 'frost', form: 'stream', tier: 1, cd: 16, stance: 'level', kind: 'blizzard', learn: 5, chan: true, chanS: 10, reach: 700, car: 1, speed: 420, life: 1.8, grav: 0, r: 5, fuse: 1, clouds: 4, spread: 76, wide: 14, down: 1, formMs: 1400,
       cps: 14, flakeG: 4, flakeD: 1.2, meltSecs: 60, wind: 2.6, lee: 90, windPush: 30, frostS: 1.5, slow: 0.6, look: 'melt', fx: '#eef7ff', plain: { keys: [D, L, D, U, L], rune: [2, 5, 1, 3, 7] } },
     // ⭐ STEP 8c (2026-11-20, STORM): WHIRLWIND, kind 'whirl' (placed on the ground at the pointer, in sight; `secs` s): a funnel `high` px tall that DRIFTS along the ground away from
     //   its caster at `speed` px/s (turned back once by a wall, then it stays). It takes up the surface's loose powder (`grab` cells a tick, at most `carry` — never a spell's own snow)
@@ -1092,17 +1092,34 @@
   const isTrig = (id) => isMod(id) && !!MODS[id].trig;
   //   (batch 3) A HOST — one that may carry a trigger: those, and LIGHTNING (its 'strike'). CHAINABLE — one that may be a next spell (or go with another by And): a host, or
   //   GUST / PUSH / PULL (they open at the point, the way the next spell goes). A trigger rides on the spell typed just before it, which must be a host; And on anything chainable
-  const chainHost = (id) => { const S = of(id); return !!S && !S.innate && !S.inner && (delivOf(S) === 'fly' || delivOf(S) === 'strike') && !S.chan && S.kind !== 'warddome' && S.kind !== 'nullc'; };
+  // ⭐⭐ (BATCH 4, 2026-11-30 — the user's points (1) and (2), kickoff §'STEP 21') HELD SPELLS IN A CHAIN:
+  //   (1) A TAP (`tap` on the spell): the fire button let go within 0.25 s of the press, or before the spell has opened — it runs a SET AMOUNT by itself (`s` seconds as if held:
+  //   life drain 2, the storms 5, the ward dome and null circle 0 = their starting size; rewind `back` 3 s along the path), its caster free to move and cast. Such a spell
+  //   flies (its mote) and may be first or NEXT in a chain; as a next spell it is always tapped (the fire button is not its own). `cap` the server's most, in seconds
+  //   (2) A HELD SPELL FIRST: these six, and the four held from the hand (`HELD_FIRST_KINDS`: flame stream, water jet, sunbeam, blood whip — first only, no flight). The
+  //   HELD TRIGGERS (`HELD_TRIGS`) belong to the spell once it has OPENED, held or tapped (`trigHeld`): when you let go = when it ends (a dome / null circle: when it is set),
+  //   after a time and again and again from it while it goes on, on a body once a body it touches. The six's mote keeps every other trigger (on hit where it lands, …);
+  //   on the four the reader takes only the held ones (+ And, Close — `trigOn`)
+  const HELD_TRIGS = ['let', 'time', 'again', 'body'], HELD_FIRST_KINDS = ['stream', 'jet', 'beam', 'whip'];
+  const tapOf = (id) => { const S = of(id); return S && S.tap && typeof S.tap === 'object' ? S.tap : null; };
+  const heldOnly = (id) => { const S = of(id); return !!S && !S.innate && !S.inner && !!S.chan && !S.tap && HELD_FIRST_KINDS.indexOf(S.kind) >= 0; };
+  const chainFly = (id) => { const S = of(id); return !!S && !S.innate && !S.inner && (delivOf(S) === 'fly' || delivOf(S) === 'strike') && !S.chan && S.kind !== 'warddome' && S.kind !== 'nullc'; };
+  const chainTap = (id) => { const S = of(id); return !!tapOf(id) && !!S && !S.innate && !S.inner && delivOf(S) === 'fly'; };
+  const chainHost = (id) => chainFly(id) || chainTap(id) || heldOnly(id);
   const CHAIN_NEXT_KINDS = ['gust', 'push'];
-  const chainable = (id) => { const S = of(id); return chainHost(id) || (!!S && !S.innate && !S.inner && CHAIN_NEXT_KINDS.indexOf(S.kind) >= 0); };
+  const chainable = (id) => { const S = of(id); return chainFly(id) || chainTap(id) || (!!S && !S.innate && !S.inner && CHAIN_NEXT_KINDS.indexOf(S.kind) >= 0); };
+  // (batch 4) may begin a chain: anything chainable, and the four held from the hand · a trigger that belongs to the spell once it has opened · may this trigger ride on it
+  const chainFirst = (id) => chainable(id) || heldOnly(id);
+  const trigHeld = (spell, t) => (!!tapOf(spell) || heldOnly(spell)) && HELD_TRIGS.indexOf(trigKind(t)) >= 0;
+  const trigOn = (id, t) => chainHost(id) && (!heldOnly(id) || HELD_TRIGS.indexOf(trigKind(t)) >= 0);
   const isAnd = (t) => isTrig(t) && MODS[t].trig === 'and';
   const isClose = (t) => isTrig(t) && MODS[t].trig === 'close';
   // (3b) the chain is checked as it is read into its tree: `cur` the spell the next piece follows, `stk` the spells carrying the open brackets — a link's `up` closes that many
   //   first (no more than are open); a trigger then rides on `cur` (a host), And goes beside it
-  const chainOk = (spell, mods, chain) => { if (chain == null) return true; if (!Array.isArray(chain) || chain.length > CHAIN_MAX) return false; if (chain.length && !chainable(spell)) return false; let cur = spell; const stk = [];
+  const chainOk = (spell, mods, chain) => { if (chain == null) return true; if (!Array.isArray(chain) || chain.length > CHAIN_MAX) return false; if (chain.length && !chainFirst(spell)) return false; let cur = spell; const stk = [];
     for (const L of chain) { if (!L || typeof L !== 'object' || !isTrig(L.t) || isClose(L.t) || !chainable(L.spell)) return false; const up = L.up == null ? 0 : L.up;
       if (!Number.isInteger(up) || up < 0 || up > stk.length) return false; for (let u = 0; u < up; u++) cur = stk.pop();
-      if (!isAnd(L.t)) { if (!chainHost(cur)) return false; stk.push(cur); } const M = MODS[L.t], n = L.n | 0;
+      if (!isAnd(L.t)) { if (!trigOn(cur, L.t)) return false; stk.push(cur); } const M = MODS[L.t], n = L.n | 0;
       if (n < 1 || n > 50 || (M.rep !== 0 && n > (M.rep || 1)) || !Array.isArray(L.mods) || !modsOk(L.spell, L.mods)) return false; cur = L.spell; }
     return true; };
   // ⭐⭐ (3b) THE CHAIN'S TREE (the formula ⟨ group ⟩, + = And, Spell[mods]{ t: group, … }): each NODE { t (how it came: its trigger, or And), n, spell, mods, i (its index in the
@@ -1387,7 +1404,7 @@
     const lead = (want) => { const n = want.length - 1; if (have.length <= n) return false; for (let i = 0; i < n; i++) if (have[i] !== want[i]) return false; return true; };
     const MM = (mods || []).filter(q => !isTrig(q)), TT = (mods || []).filter(isTrig), cands = ids || castable();
     const pieceOf = (md) => { const mo = ownFor(md, lang, ownH); return rune ? (modRune(md, mo) || {}).pts : modKeys(md, mo); };
-    const canMore = (id, list) => MM.some(md => modsOk(id, list.concat([md]), most)) || (TT.length > 0 && chainable(id));
+    const canMore = (id, list) => MM.some(md => modsOk(id, list.concat([md]), most)) || (TT.length > 0 && chainFirst(id));
     const noteMore = (id) => { more = true; if (moreOf.indexOf(id) < 0) moreOf.push(id); };
     const take = (root, rm, ch) => { if (!spell) { spell = root; got = rm; chain = ch; } };
     // the pieces after the spell `cur` (its modifiers so far `cm`): a modifier, or a trigger and the next spell — `root` / `rm` the first spell and its modifiers, `ch` the links so far
@@ -1396,13 +1413,13 @@
       for (const md of MM) { const nl = cm.concat([md]); if (!modsOk(cur, nl, most)) continue; const pc = pieceOf(md); if (!pc) continue; const r2 = raw.concat(pc), want = enc(r2), c = cmp(want);
         const R = ch.length ? rm : nl, C = ch.length ? ch.slice(0, -1).concat([Object.assign({}, ch[ch.length - 1], { mods: nl })]) : ch;
         if (c === 'full') { take(root, R, C); if (canMore(cur, nl)) noteMore(root); } else if (c === 'part') noteMore(root); else if (lead(want)) walk(root, R, C, cur, nl, r2, stk); }
-      if (TT.length && chainable(cur) && ch.length < CHAIN_MAX) for (const tg of TT) { if (isClose(tg)) { if (stk.length) walkClose(root, rm, ch, stk, tg, 1, raw); } else if (isAnd(tg) || chainHost(cur)) walkTrig(root, rm, ch, tg, 1, raw, cur, stk, 0); } };   // (batch 3: a trigger after a host, And after any)
+      if (TT.length && chainFirst(cur) && ch.length < CHAIN_MAX) for (const tg of TT) { if (isClose(tg)) { if (stk.length) walkClose(root, rm, ch, stk, tg, 1, raw); } else if (isAnd(tg) || trigOn(cur, tg)) walkTrig(root, rm, ch, tg, 1, raw, cur, stk, 0); } };   // (batch 3: a trigger after a host, And after any)
     // (3b) CLOSE put in `k` times: back out to the spell carrying the bracket closed — then a trigger (on it), And (beside it), another close (while one is open) or the end (closes
     //   at the end do nothing: read as the chain without them). No modifier after a close (they follow their spell)
     const walkClose = (root, rm, ch, stk, tc, k, raw) => { const pc = pieceOf(tc); if (!pc) return; const r2 = raw.concat(pc), want = enc(r2), c = cmp(want);
       if (c === 'full') { take(root, rm, ch); noteMore(root); return; } if (c === 'part') { noteMore(root); return; } if (!lead(want)) return;
       const cur = stk[stk.length - 1], s2 = stk.slice(0, -1); if (s2.length && k < 50) walkClose(root, rm, ch, s2, tc, k + 1, r2);
-      if (ch.length < CHAIN_MAX) for (const tg of TT) if (!isClose(tg) && (isAnd(tg) || chainHost(cur))) walkTrig(root, rm, ch, tg, 1, r2, cur, s2, k); };
+      if (ch.length < CHAIN_MAX) for (const tg of TT) if (!isClose(tg) && (isAnd(tg) || trigOn(cur, tg))) walkTrig(root, rm, ch, tg, 1, r2, cur, s2, k); };
     //   (3b) `cur` the spell it follows, `stk` the open brackets, `up` the closes put in just before it (kept on the link)
     const walkTrig = (root, rm, ch, tg, n, raw, cur, stk, up) => { const pc = pieceOf(tg); if (!pc) return; const r2 = raw.concat(pc), want = enc(r2), c = cmp(want);
       if (c === 'full' || c === 'part') { noteMore(root); return; } if (!lead(want)) return;
@@ -1464,5 +1481,5 @@
   const learnN = (id) => { if (isMod(id)) return Math.max(1, MODS[id].learn || 3); const S = of(baseOf(id)); return S ? Math.max(1, S.learn || (S.tier ? 5 : 3)) : 0; };
   const tomeOf = (item) => typeof item === 'string' && Object.prototype.hasOwnProperty.call(TOMES, item) ? TOMES[item] : null;
   const scrollOf = (item) => typeof item === 'string' && Object.prototype.hasOwnProperty.call(SCROLLS, item) ? SCROLLS[item] : null;
-  return { compNeed, CHAIN_MAX, isTrig, isAnd, isClose, chainHost, chainable, chainOk, chainTree, zapTrigs, trigFires, trigInto, trigBurst, trigKind, trigOnWay, trigOnce, trigStretch, trigAt, trigMost, trigWallAuto, keysChain, SCHOOLS, FORMS, SPELLS, CATALYSTS, TOMES, SCROLLS, MODS, MOD_PLAN, MOD_MAX, MOD_TOTAL, MOD_OPEN, modGens, modFlight, is, of, isMod, modOf, modAny, modFits, modClash, modsOk, modSeqs, modList, delivOf, isShot, arcAim, ownOf, keysOf, runeOf, runeNorm, matchKeys, matchRune, pathFit, runeDist, castable, cdMs, learnN, baseOf, tomeOf, scrollOf };
+  return { compNeed, CHAIN_MAX, HELD_TRIGS, tapOf, heldOnly, chainFirst, trigHeld, trigOn, isTrig, isAnd, isClose, chainHost, chainable, chainOk, chainTree, zapTrigs, trigFires, trigInto, trigBurst, trigKind, trigOnWay, trigOnce, trigStretch, trigAt, trigMost, trigWallAuto, keysChain, SCHOOLS, FORMS, SPELLS, CATALYSTS, TOMES, SCROLLS, MODS, MOD_PLAN, MOD_MAX, MOD_TOTAL, MOD_OPEN, modGens, modFlight, is, of, isMod, modOf, modAny, modFits, modClash, modsOk, modSeqs, modList, delivOf, isShot, arcAim, ownOf, keysOf, runeOf, runeNorm, matchKeys, matchRune, pathFit, runeDist, castable, cdMs, learnN, baseOf, tomeOf, scrollOf };
 });

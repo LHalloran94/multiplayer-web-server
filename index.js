@@ -3831,7 +3831,7 @@ const magicLinkKey = (id, q, j, gi, h) => (h ? 'h' : '') + (id | 0) + ':' + (q |
 function magicLinkArm(socket, L, TG, m, q) { const LT = socket._magicLinks || (socket._magicLinks = new Map()), now = Date.now(); for (const [k, q] of LT) if (now > q.until) LT.delete(k);
   const G = TG && Array.isArray(TG.g) ? TG.g : []; if (!G.length) return; const T0 = G[0];
   const BU = T0.t === 'trig_burst' ? SPELLS.trigBurst(T0.n) : null, k = (L.shK || 1) * (BU ? BU.k : 1), pow = (L.shP || L.pow || 1) * (BU ? BU.powK : 1);
-  G.forEach((nd, j) => LT.set(magicLinkKey(m.id, q, j, TG.gi | 0), { room: L.room, link: nd, cast: TG.cast, cnt: TG.cnt, x: +m.x, y: +m.y, k, pow, left: BU ? BU.n : 1, until: now + 5000 }));
+  G.forEach((nd, j) => LT.set(magicLinkKey(m.id, q, j, TG.gi | 0), { room: L.room, link: nd, cast: TG.cast, cnt: TG.cnt, x: +m.x, y: +m.y, k, pow, left: BU ? BU.n : 1, until: now + 5000, nul: L.nul || 0 }));
   while (LT.size > 2000) LT.delete(LT.keys().next().value); }
 // a piece's triggers from the groups it carries (`CG`) — each its own record
 const magicTrigsOf = (CG, base) => (Array.isArray(CG) ? CG : []).map((g, gi) => Object.assign({ g, gi, n: 0 }, base));
@@ -3884,7 +3884,9 @@ function magicCarryOpen(L, m, UU) { const x = Math.round(+m.x), y = Math.round(+
   if (BOD && typeof m.wpn === 'string' && m.wpn.length < 64) BOD.wpn = m.wpn;
   // (21 — Earth) the RISING PILLAR rises under the FEET of the body struck (`fx`, `fy` — its caster's game found them; near where it struck, else under the strike)
   if (BOD && isFinite(m.fx) && isFinite(m.fy) && Math.hypot(+m.fx - x, +m.fy - y) < 80) { BOD.bx = Math.round(+m.fx); BOD.by = Math.round(+m.fy); }
-  try { s._magicCastFn(Object.assign({ spell, cat: C.cat, x: x - dir, y, ax: C.ax, ay: C.ay, tx: x, ty: y, bx: x, by: y + 10, br: 10, shot: C.shot, car: 0 }, EX, EN ? { enemy: EN } : BOD || {}, TH || {}), C); } catch (e) { console.error('[magic carrier]', e && e.message); } }
+  // (batch 4) the held triggers it carried belong to the spell it opens (`hg`: their groups, the chain's count with them)
+  const HG0 = Array.isArray(L.trigs) ? L.trigs.filter(T => T && T.g && T.g[0] && SPELLS.trigHeld(L.spell, T.g[0].t)) : [], C2 = HG0.length ? Object.assign({}, C, { hg: HG0.map(T => T.g), cnt: HG0[0].cnt }) : C;
+  try { s._magicCastFn(Object.assign({ spell, cat: C.cat, x: x - dir, y, ax: C.ax, ay: C.ay, tx: x, ty: y, bx: x, by: y + 10, br: 10, shot: C.shot, car: 0 }, EX, EN ? { enemy: EN } : BOD || {}, TH || {}), C2); } catch (e) { console.error('[magic carrier]', e && e.message); } }
 // (carriers) a spell's numbers at a carrier's size: its cells, width, height, length, reach (the split shot's) and a whirlpool's reach and pump, a blizzard's clouds and their spread
 // (21 Storm) its maker's sizes too (`magicModSplitSK`): cells, width, height, length, a clap's reach, a shield's reach
 function magicCarScale(S, k) { const o = magicModSplitSK(S, k); for (const f of ['maxR', 'spread', 'pump']) if (isFinite(o[f]) && o[f] > 0) o[f] = Math.max(1, o[f] * k);
@@ -3926,6 +3928,12 @@ function magicMindKey(socket) { const k = playerKeyFor(socket.id); if (socket._m
 //   Where it points while held comes from its caster (`magic-aim`) and goes on to the others; the ground at its end is lit here (`magic-chan-burn`). PROCESSOR: a few a second.
 const _magicSeekMarks = new Map();   // (magic 17c) 'caster>target' → until (ms): live seeker's marks, for 'magic-where'
 const _magicChans = new Map();
+// ⭐⭐ (magic 21 CHAINING BATCH 4, 2026-11-30) A HELD SPELL'S TRIGGERS (`SPELLS.trigHeld` — when you let go = when it ends, after a time, again and again, on a body): chan id →
+//   { by, room, spell, x, y, tx, ty, reach, until, pow, shK, nul (a null circle's own id: its next spells may leave it), trigs } — kept past the hold's end (a dome / null circle
+//   goes on standing), armed by 'magic-trig' as a flying piece's are · a TAPPED one (`SPELLS.tapOf`) ends by itself: the most it may run (`cap` or `s`, + 1.5 s)
+const _magicHeld = new Map();
+const magicTapCapMs = (TP) => (((TP && (TP.cap != null ? TP.cap : TP.s)) || 0) * 1000) + 1500;
+setInterval(() => { if (!_magicHeld.size) return; const now = Date.now(); for (const [k, q] of _magicHeld) if (now > q.until) _magicHeld.delete(k); }, 2000);
 // (magic 10b) SPACE's MARKS: one a player (socket id → { id, room, x, y, at, until }) — a new one, their death ('magic-mark-drop') or `secs` ends it
 const _magicMarks = new Map();
 // (magic 10d) SPACE's DOORWAYS: pair id → { id, by, room, a: {x, y}, b: {x, y} | null, at, until, S } · caster's socket id → their pair's id
@@ -4328,16 +4336,17 @@ function magicPocketUnfold(room, q, x, y, by, pk) { const obj = Object.assign({}
   broadcastObjSt(room); return obj; }
 function magicChanEnd(id, why, extra) { const q = _magicChans.get(id); if (!q) return; _magicChans.delete(id);
   // (2026-11-28) the other pieces of the same cast end with it (one held spell a caster — but every piece of that one)
-  if (q.cast != null) for (const [k, o] of _magicChans) if (o.by === q.by && o.cast === q.cast) magicChanEnd(k, why, extra);
+  //   (batch 4) a TAPPED one runs on its own: neither ends the other
+  if (q.cast != null && !q.tap) for (const [k, o] of _magicChans) if (o.by === q.by && o.cast === q.cast && !o.tap) magicChanEnd(k, why, extra);
   { const ST = _magicStorms.get(id); if (ST) for (let i = 0; i < ST.clouds.length; i++) { const c = _magicClouds.get(id + (i + 1) / 10); if (c) c.until = Math.min(c.until, Date.now()); } }   // (8a round 3) a thunderstorm let go: its rain stops
   const sk = io.sockets.sockets.get(q.by); let cd = 0;
   if (sk && !sk._magicNoCd) { cd = SPELLS.cdMs(q.spell, q.cat); (sk._magicCd || (sk._magicCd = {}))[q.spell] = Date.now() + cd; }
   // (magic 11b round 3) A WARD DOME let go (or held to its most): set where it was cast, as big as it grew — `Rmin` → `Rmax` px over `chargeS` s held; any other end: none
-  { const S0 = SPELLS.of(q.spell); if (S0 && S0.kind === 'warddome' && (why === 'let' || why === 'time')) { const k = Math.max(0, Math.min(1, (Date.now() - (q.at || Date.now())) / 1000 / (S0.chargeS || 2.5)));
+  { const S0 = SPELLS.of(q.spell); if (S0 && S0.kind === 'warddome' && (why === 'let' || why === 'time')) { const k = Math.max(0, Math.min(1, (q.tap ? (SPELLS.tapOf(q.spell) || {}).s || 0 : (Date.now() - (q.at || Date.now())) / 1000) / (S0.chargeS || 2.5)));
     extra = Object.assign({}, extra || {}, { R: Math.round((S0.Rmin || 56) + ((S0.Rmax || 140) - (S0.Rmin || 56)) * k), dx: q.dx, dy: q.dy, cy: q.cy, sh: q.sh || 0, secs: S0.secs || 10 }); } }
   // (magic 11c round 3) A NULL CIRCLE let go (or held to its most): set where it was cast, as big as it grew; from then nothing is cast inside it and the held spells of
   //   casters inside it end · any other end: none
-  { const S0 = SPELLS.of(q.spell); if (S0 && S0.kind === 'nullc' && q.nul && (why === 'let' || why === 'time')) { const k = Math.max(0, Math.min(1, (Date.now() - (q.at || Date.now())) / 1000 / (S0.chargeS || 3)));
+  { const S0 = SPELLS.of(q.spell); if (S0 && S0.kind === 'nullc' && q.nul && (why === 'let' || why === 'time')) { const k = Math.max(0, Math.min(1, (q.tap ? (SPELLS.tapOf(q.spell) || {}).s || 0 : (Date.now() - (q.at || Date.now())) / 1000) / (S0.chargeS || 3)));
     const R = Math.round((S0.Rmin || 96) + ((S0.Rmax || 240) - (S0.Rmin || 96)) * k), secs = +((S0.secs || 20) * ((sk && sk._magicSecsK) || 1)).toFixed(2);
     // (11d round 2, the user: a new one should override the existing one) one a caster
     for (const [k3, n3] of _magicNulls) if (n3.by === q.by) { _magicNulls.delete(k3); io.to(n3.room).emit('magic-null-gone', { id: k3 }); }
@@ -29664,7 +29673,8 @@ io.on('connection', (socket) => {
     if (!isFinite(m.x) || !isFinite(m.y) || !isFinite(m.ax) || !isFinite(m.ay)) return no('bad');
     const p = socket._avPos; if (!CAR && !LINK && p && now - p.t < 4000 && Math.hypot(m.x - p.x, m.y - p.y) > 520) return no('far');
     // (magic 11c) INSIDE A NULL CIRCLE nothing is cast — the catalyst's tip or the caster's body in one (its caster too)
-    if (magicNullAt(room, +m.x, +m.y) || magicNullHolds(room, socket)) return no('null');
+    //   (batch 4) a null circle's OWN next spells leave it from its middle (`LINK.nul`)
+    if (!(LINK && LINK.nul) && (magicNullAt(room, +m.x, +m.y) || magicNullHolds(room, socket))) return no('null');
     // (magic 11d) a thing SEALED by somebody else: no spell of yours takes it (lift, call back, rewind, swap, pocket, heavy / weightless, stasis — and another seal)
     if (typeof m.obj === 'string' && magicSealedOther(room, m.obj, socket.id)) return no('sealed');
     // (magic step 3g) a LIFT names a loose thing nobody holds · a DOUBLE starts by its caster and walks no faster than a run
@@ -29795,8 +29805,16 @@ io.on('connection', (socket) => {
     if (S.kind === 'quake') { const g = magicGroundAt(room, out.x, out.y); if (!g) return no('ground'); out.tx = g.x; out.ty = g.y; const slam = CAR ? 0 : S.slamMs || 0; out.slam = slam; const by = socket.id, sp = m.spell, SQ = SK, qc = CAR ? 1 : 0;
       setTimeout(() => magicQuake(room, g.x, g.y, SQ, sp, by, qc), slam); }
     // (4d) A HELD SPELL: kept while its caster holds it (one at a time); its cooldown waits for its end
-    if (S.chan) { const secs = S.chanS > 0 ? S.chanS : 60; for (const [k, q] of _magicChans) if (q.by === socket.id && q.cast !== CASTK) magicChanEnd(k, 'new');
+    if (S.chan) { const secs = S.chanS > 0 ? S.chanS : 60; for (const [k, q] of _magicChans) if (q.by === socket.id && q.cast !== CASTK && !q.tap) magicChanEnd(k, 'new');
       _magicChans.set(id, { cast: CASTK, by: socket.id, room, spell: m.spell, cat: H ? H.catalyst : null, until: now + secs * 1000 + (CHK || WB ? 3000 : 300), water: WB ? { u: WB.u, cx: WB.cx, cy: WB.cy } : null, x: out.x, y: out.y, ax: out.ax, ay: out.ay, reach: S.reach || 120, chunk: CHK ? { m: CHK.m, o: CHK.o, cx: CHK.cx, cy: CHK.cy, soil: !!S.soil, a: CHK.a || 0, w: CHK.w || null, co: CHK.co || null, cs: CHK.cs != null ? CHK.cs : (CHK.cs = (Math.random() * 1e6) | 0) } : null });
+      // ⭐⭐ (batch 4) TAPPED (a chain's next spell — its carrier says so): it runs its set amount by itself (its caster's game ends it), never ended by its caster's next cast ·
+      //   THE HELD TRIGGERS it carries (its carrier's — `hg`; one of the four held from the hand: the chain's own) kept for 'magic-trig' (`_magicHeld`); every screen told (`cg`)
+      { const q0 = _magicChans.get(id), TP = SPELLS.tapOf(m.spell), S1 = SPELLS.of(m.spell) || {};
+        if (q0 && TP && CAR && CAR.tap) { q0.tap = 1; q0.until = Math.min(q0.until, now + magicTapCapMs(TP)); out.tap = 1; }
+        const HG = CAR && Array.isArray(CAR.hg) && CAR.hg.length ? CAR.hg : !CAR && !FLY && CHR && SPELLS.heldOnly(m.spell) ? CHR : null;
+        if (q0 && HG) { out.cg = HG; _magicHeld.set(id, { id, by: socket.id, room, spell: m.spell, nul: S1.kind === 'nullc' ? id : 0, x: out.x, y: out.y, tx: isFinite(out.tx) ? out.tx : out.x, ty: isFinite(out.ty) ? out.ty : out.y,
+          reach: Math.max(S1.reach || 120, 320) + 360, until: now + (secs + (S1.secs || 0)) * 1000 + 8000, pow: powK, shK: CAR ? CAR.k || 1 : LKk,
+          trigs: magicTrigsOf(HG, { cast: CASTK, cnt: CNT, t0: now, st: SPELLS.trigStretch(ML), sz: 1, nf: ML.filter(q => q === 'mod_faint').length }) }); while (_magicHeld.size > 2000) _magicHeld.delete(_magicHeld.keys().next().value); } }
       if (CHK) out.ch = { m: CHK.m, o: CHK.o, cx: Math.round(CHK.cx), cy: Math.round(CHK.cy), a: +(CHK.a || 0).toFixed(4), from: CHK.from || undefined, w: CHK.w || undefined, cs: CHK.cs, co: CHK.co || undefined };   // (round 7: `cs` its crack pattern's seed — the same chunk and boulder)   // (round 6: `w` its cells' damage — drawn cracked while held)   // (5b round 5: `a` its turn, `from` the boulder it was)   // (5b: its caster's game ends it — the server's own end only if they are gone)
       if (WB) out.wb = { u: WB.u, n: WB.n, cx: WB.cx, cy: WB.cy, from: WB.from };   // (7b)
       if (S.kind === 'jet') out.jg = liqDropCfg.g;   // (7b round 2) the drops' fall, so every screen draws the stream along the arc the real water flies
@@ -29826,7 +29844,7 @@ io.on('connection', (socket) => {
       for (let k = 1; k <= (FL0.tw || 0) && (tw.length + 2) * ids.length <= 400; k++) { const Lk = []; for (let i = 0; i < ids.length; i++) Lk.push(++_magicSeq); tw.push(Lk); }
       if (tw.length) out.tw = tw;
       // (carriers) what it opens where it lands — its size (bigger / smaller, a split's share)
-      const CARo = FLY ? { cast: CASTK, k: LKk * SZ0.k * (SPL ? Math.pow(SPL.shotK || 0.6, nSp) : 1), x0: out.x, cat: m.cat, pow: powK, cd, ax: out.ax, ay: out.ay, shot: m.shot } : null;
+      const CARo = FLY ? { tap: LINK ? 1 : 0, cast: CASTK, k: LKk * SZ0.k * (SPL ? Math.pow(SPL.shotK || 0.6, nSp) : 1), x0: out.x, cat: m.cat, pow: powK, cd, ax: out.ax, ay: out.ay, shot: m.shot } : null;
       for (const q of ids) _magicLive.set(q, { cast: CASTK, car: CARo, by: socket.id, room, x: out.x, y: out.y, until: now + lf * 1000 + 800 + DLm + FL0.chT * 1000, reach: vR * lf + 0.5 * g * lf * lf + 64 + FL0.chD, burn: !!S.burn, burnR: S.burnR || 1, burst: S.burst ? +((S.burst.r || 64) * Math.pow(0.6, nSp) * SZ0.k * LKk).toFixed(1) : 0, pow: powK, land: shot ? S.kind : S.seed ? 'seed' : S.freezeN ? 'freeze' : null, ax: out.ax, ay: out.ay, chill: S.freezeN ? 1 : 0, SK: SKz, spell: m.spell, steer: ['mod_follow', 'mod_bounce', 'mod_homing', 'mod_boomerang', 'mod_orbit', 'mod_hang', 'mod_chain', 'mod_double'].some(q => MS.has(q)) ? 1 : 0, modded: ML.length ? 1 : 0, lux: S.lux || null, luxR: +((S.lux === 'dark' ? S.R || 8 : S.lux === 'snuff' ? S.R || 24 : 0) * SZ0.k * LKk).toFixed(1) });
       // (21 CHAINING) each piece's SHARE of the cast — its size (`shK`) and strength (`shP`): a next spell from it is cast at that share
       for (const q of ids) { const L0 = _magicLive.get(q); if (L0) { L0.shK = LKk * (SPL ? Math.pow(SPL.shotK || 0.6, nSp) : 1); L0.shP = powK * (SPL ? Math.pow(SPL.dmgK || 0.45, nSp) : 1); } }
@@ -30191,6 +30209,9 @@ io.on('connection', (socket) => {
   socket.on('magic-where', (m) => { const room = currentAvatarRoom; if (!room || !m || !Array.isArray(m.ids)) return; const now = Date.now(); if (now - (socket._whereT || 0) < 400) return; socket._whereT = now; const L = [];
     for (const id of m.ids.slice(0, 8)) { if (typeof id !== 'string' || !((_magicSeekMarks.get(socket.id + '>' + id) || 0) > now)) continue; const sk = io.sockets.sockets.get(id), p = sk && sk._avPos; if (!sk || socketToAvatarRoom[id] !== room || !p) continue; L.push({ id, x: Math.round(p.x), y: Math.round(p.y), age: now - p.t }); }
     socket.emit('magic-where', { list: L }); });
+  // ⭐ (batch 4) A HELD SPELL TAPPED (let go within 0.25 s, or before it opened): it runs its set amount by itself — its caster's game ends it; here held to its most
+  socket.on('magic-chan-tap', (m) => { const q = m && _magicChans.get(m.id | 0); if (!q || q.by !== socket.id || q.tap) return; const TP = SPELLS.tapOf(q.spell); if (!TP) return;
+    q.tap = 1; q.until = Math.min(q.until, Date.now() + magicTapCapMs(TP)); socket._magicTapN = (socket._magicTapN | 0) + 1; });
   socket.on('magic-chan-stop', (m) => { const q = m && _magicChans.get(m.id | 0); if (!q || q.by !== socket.id) return;
     // ⭐ (magic 16c) A PHANTOM THING let go: set where its caster's game has the copy (within reach of where it was cast), with the look it copied, `secs` s on every screen
     { const S0 = SPELLS.of(q.spell); if (S0 && S0.kind === 'phantom') { const P = m.ph, now = Date.now();
@@ -30343,6 +30364,16 @@ io.on('connection', (socket) => {
     if (m && m.t === 'trig_mine') { const q = _magicMines.get(m.id | 0), now = Date.now();
       if (!q || q.by !== socket.id || socketToAvatarRoom[socket.id] !== q.room || now > q.until + 500 || now < q.armAt - 150 || !isFinite(m.x) || !isFinite(m.y) || Math.hypot(m.x - q.x, m.y - q.y) > 8 || (q.TG.cnt && q.TG.cnt.n >= 400)) return;
       _magicMines.delete(q.id); io.to(q.room).emit('magic-mine-end', { id: q.id, fired: 1 }); magicLinkArm(socket, q.L, q.TG, { id: q.id, x: q.x, y: q.y }, 1); return; }
+    // ⭐⭐ (batch 4) A HELD SPELL'S TRIGGER (its id a held spell's, `_magicHeld`): when you let go and after a time once, again and again by its time, on a body once a body;
+    //   said from near where it was cast, its point, or its caster — armed as a flying piece's are
+    { const H = m && !_magicLive.has(m.id) ? _magicHeld.get(m.id | 0) : null; if (H) { const T = Array.isArray(H.trigs) ? H.trigs[m.g | 0] : null, now = Date.now(), p = socket._avPos;
+        if (!T || H.by !== socket.id || socketToAvatarRoom[socket.id] !== H.room || now > H.until || !isFinite(m.x) || !isFinite(m.y) || T.cnt.n >= 400) return;
+        const TT = T.g[0] && T.g[0].t, kind = SPELLS.trigKind(TT); if (m.t !== TT || SPELLS.HELD_TRIGS.indexOf(kind) < 0 || (m.k | 0) !== (T.n | 0) + 1) return;
+        const near = (x, y) => isFinite(x) && isFinite(y) && Math.hypot(m.x - x, m.y - y) <= H.reach; if (!near(H.x, H.y) && !near(H.tx, H.ty) && !(p && near(p.x, p.y))) return;
+        const A = SPELLS.trigAt(TT, T.st), most = kind === 'let' || kind === 'time' ? 1 : kind === 'again' ? Math.ceil((H.until - T.t0) / 1000 / A.every) + 2 : 64; if ((T.n | 0) >= most) return;
+        //   (after a time: sooner only once the hold is over — it ended before its moment)
+        if (kind === 'time' && now < T.t0 + A.secs * 1000 - 250 && _magicChans.has(m.id | 0)) return; if (kind === 'again' && now < T.t0 + (m.k | 0) * A.every * 1000 - 250) return;
+        T.n = m.k | 0; magicLinkArm(socket, H, T, m, T.n); return; } }
     const L = m && _magicLive.get(m.id), T = L && Array.isArray(L.trigs) ? L.trigs[m.g | 0] : null; if (!T || L.by !== socket.id || socketToAvatarRoom[socket.id] !== L.room || !isFinite(m.x) || !isFinite(m.y)) return;
     const TT = T.g[0] && T.g[0].t; if (m.t !== TT || !SPELLS.trigOnWay(TT) || (m.k | 0) !== (T.n | 0) + 1) return;   // (3b: `g` which of its triggers)
     const now = Date.now(); if (now > L.until || Math.hypot(m.x - L.x, m.y - L.y) > L.reach || T.cnt.n >= 400) return;
@@ -30362,6 +30393,8 @@ io.on('connection', (socket) => {
     // (21 CHAINING) a piece carrying a trigger: armed for the next spell (its own end below goes on as ever — A does what it does first)
     //   (3b) each of the triggers it carries (batch 3: a body near, a mine — set where it ended)
     if (Array.isArray(L.trigs) && !m.lost) for (const TG of L.trigs) { const t = TG.g[0] && TG.g[0].t; if (!t) continue;
+      //   (batch 4) a held spell's carrier: its held triggers go on to the spell it opens (`magicCarryOpen`)
+      if (L.car && SPELLS.trigHeld(L.spell, t)) continue;
       if (SPELLS.trigFires(t, { air: !!m.air, pl: m.pl != null && m.pl !== '', early: !TG.n })) magicLinkArm(socket, L, TG, m, 0); else if (SPELLS.trigKind(t) === 'mine') magicMineSet(socket, L, TG, +m.x, +m.y); }
     if (L.car) { magicCarryOpen(L, m, UU); return; }
     // ⭐ (magic 20a) A CARRIER OF LIGHT ends — on rock, a body, at its pointer or in the air: a FLASH bursts there (each screen whites out its own player, as a flash-bang's);
