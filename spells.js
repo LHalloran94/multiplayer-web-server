@@ -1453,12 +1453,13 @@
     return { vx: dx / T, vy: (dy - 0.5 * g * T * T) / T, g, T, life: T + 0.6 }; };
   // (step 3a) the spell a variant belongs to (learnt with it, its own part the same): the light orb that follows → the light orb
   // ⭐ (2026-11-30, the user) COMPILING: how long a cast charges before it may leave (ms) — `W.ms` for each spell's worth; a spell `W.s` %, a modifier `W.m` %, a trigger
-  //   `W.t` % of one (a piece's own `comp`, in spells' worths, when it has one); `W.one`: a cast with no chain after it needs none. The client shows it, the server holds to it
+  //   `W.t` % of one (a piece's own `comp`, in spells' worths, when it has one); `W.one`: a cast with no chain after it needs none; `W.free` % of a spell's worth taken off
+  //   every cast (the user's pick: a plain spell quick, the charge growing with what is added). The client shows it, the server holds to it
   const compNeed = (spell, mods, chain, W) => { W = W || {}; const ch = Array.isArray(chain) ? chain.filter(q => q && typeof q === 'object') : []; if (W.one && !ch.length) return 0;
     const pc = (k, d) => Math.max(0, (W[k] == null ? d : +W[k] || 0) / 100), own = (id, d) => { const S = typeof id === 'string' ? (of(id) || modAny(id)) : null; return S && isFinite(S.comp) ? Math.max(0, +S.comp) : d; };
     const ws = pc('s', 100), wm = pc('m', 50), wt = pc('t', 75); let u = own(spell, ws); for (const m of Array.isArray(mods) ? mods : []) u += own(m, wm);
     for (const L of ch) { u += own(L.t, wt) + own(L.spell, ws); for (const m of Array.isArray(L.mods) ? L.mods : []) u += own(m, wm); }
-    return u * Math.max(0, Math.min(5000, W.ms == null ? 150 : +W.ms || 0)); };
+    u = Math.max(0, u - pc('free', 0)); return u * Math.max(0, Math.min(5000, W.ms == null ? 150 : +W.ms || 0)); };
   const baseOf = (id) => { const S = of(id); return S && S.alt && is(S.alt) ? S.alt : id; };
   const learnN = (id) => { if (isMod(id)) return Math.max(1, MODS[id].learn || 3); const S = of(baseOf(id)); return S ? Math.max(1, S.learn || (S.tier ? 5 : 3)) : 0; };
   const tomeOf = (item) => typeof item === 'string' && Object.prototype.hasOwnProperty.call(TOMES, item) ? TOMES[item] : null;
