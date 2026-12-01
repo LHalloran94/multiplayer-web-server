@@ -23821,6 +23821,41 @@ function splitHoldings(mats, prima, n, items) {
 // Where a socket's body was, in pixels, as of its last beacon. ⚠️ Falls back to nothing rather than to the
 // world origin: dropping a haul at (0,0) because the position was unknown is worse than not dropping it, and
 // the caller can then decide (today: keep it in the ledger rather than lose it).
+// ══ THE BODY, PHASE 4 (2026-12-01, scratchpad/kickoff_body.md §1 'PHASE 4 PLAN AGREED') — LOOTING A FAINTED PLAYER: THE SERVER DECIDES ══════════
+// A fainted player's own game tells us it is out (`body-out`, at the start, every second while it lasts — it may be dragged — and at the end).
+// A take is allowed only while that word is FRESH, the looter is near where it lies, both are in the same world, the world has an economy (a
+// sandbox lends everything: nothing to take) and the target is not in admin mode (which keeps everything on death too). Each take waits a moment
+// (a pouch stack ~0.45 s, a worn piece its take-off time as the looter's game counts it, clamped) and is checked AGAIN before anything moves —
+// so they can wake in the middle of being robbed. Conserving: what leaves one ledger is credited to the other, by the amount actually taken.
+// ⚠️ Trust: a cheating client could claim never to faint — the same trust every hit already has (the victim's game decides about its body).
+const bodyOutSeen = new Map();     // socket.id → { room, t, x, y }
+const bodyLootPend = new Map();    // looter socket.id → its pending take's timer
+const BODY_LOOT_REACH = 120, BODY_LOOT_FRESH = 2500, BODY_LOOT_POUCH_MS = 450;
+function bodyLootCheck(socket, room, target, x, y) {
+  if (!room || typeof target !== 'string' || !target || target === socket.id) return 'none';
+  const V = bodyOutSeen.get(target);
+  if (!V || V.room !== room || Date.now() - V.t > BODY_LOOT_FRESH) return 'awake';
+  if (!(isFinite(x) && isFinite(y)) || Math.hypot(x - V.x, y - V.y) > BODY_LOOT_REACH) return 'far';
+  if (!invGatedRoom(room)) return 'free';
+  if (adminSockets.has(target)) return 'admin';
+  return '';
+}
+function bodyLootList(target) {
+  const s = ledger.snapshot(playerKeyFor(target));
+  return { target, prima: s.prima | 0, mats: s.mats, items: s.items.filter(e => ITEMS.isItem(e[0])), worn: s.worn || {} };
+}
+// one take, carried out (after the wait and the second check): true = something moved
+function bodyLootMove(room, looter, target, p) {
+  const vk = playerKeyFor(target), mk = playerKeyFor(looter.id), W = ledger.worn(vk);
+  if (p.k === 'prima') { const n = ledger.realPrima(vk); if (n <= 0) return false; ledger.grantPrima(vk, -n, { real: true }); ledger.grantPrima(mk, n); return true; }
+  if (p.k === 'mat') { const id = p.id | 0, n = ledger.countOf(vk, id); if (id <= 0 || n <= 0) return false; const got = ledger.spend(vk, id, n, { real: true }); if (got > 0) ledger.credit(mk, [[id, got]]); return got > 0; }
+  if (p.k === 'item') { const id = String(p.id || ''); if (!ITEMS.isItem(id)) return false; let worn = 0; for (const k of Object.keys(W)) if (W[k] === id) worn++;
+    const n = ledger.itemCount(vk, id) - worn; if (n <= 0) return false; const got = ledger.spendItem(vk, id, n); if (got > 0) ledger.creditItems(mk, [[id, got]]); return got > 0; }
+  if (p.k === 'worn') { const slot = String(p.slot || ''), id = W[slot]; if (!ITEMS.WORN_SLOTS.includes(slot) || !id || ledger.itemCount(vk, id) < 1) return false;
+    const got = ledger.spendItem(vk, id, 1); if (got < 1) return false; ledger.setWorn(vk, slot, null); ledger.creditItems(mk, [[id, 1]]);
+    const vs = io.sockets.sockets.get(target); if (vs) wornTell(vs, room); return true; }
+  return false;
+}
 function lastBodyPos(room, sid) {
   const m = roomWhere[room];
   const r = m && m.get(sid);
@@ -28671,6 +28706,35 @@ io.on('connection', (socket) => {
     if (eqDropSocket(currentAvatarRoom, socket.id)) broadcastObjSt(currentAvatarRoom);   // (hand items) what is in their hands scatters with the rest — put down again as itself by `releaseHoldings`
     releaseHoldings(currentAvatarRoom, key, p.x, p.y - 12, deathSpread(held.mats, held.prima, held.items));
     sendInvSync(socket, currentAvatarRoom);
+  });
+  // (THE BODY, phase 4) a fainted player's word that it is out, and looting it — see `bodyLootCheck`
+  socket.on('body-out', (p) => {
+    if (!currentAvatarRoom || !p) return;
+    if (p.on && isFinite(+p.x) && isFinite(+p.y)) bodyOutSeen.set(socket.id, { room: currentAvatarRoom, t: Date.now(), x: +p.x, y: +p.y });
+    else bodyOutSeen.delete(socket.id);
+  });
+  socket.on('disconnect', () => { bodyOutSeen.delete(socket.id); const T = bodyLootPend.get(socket.id); if (T) { clearTimeout(T); bodyLootPend.delete(socket.id); } });
+  socket.on('body-loot-open', (p) => {
+    if (!p) return; const why = bodyLootCheck(socket, currentAvatarRoom, p.target, +p.x, +p.y);
+    if (why) { socket.emit('body-loot-no', { target: p.target, why }); return; }
+    socket.emit('body-loot', bodyLootList(p.target));
+  });
+  socket.on('body-loot-take', (p) => {
+    if (!p || bodyLootPend.has(socket.id) || !['prima', 'mat', 'item', 'worn'].includes(p.k)) return;
+    const room = currentAvatarRoom, x = +p.x, y = +p.y, why = bodyLootCheck(socket, room, p.target, x, y);
+    if (why) { socket.emit('body-loot-no', { target: p.target, why }); return; }
+    const ms = p.k === 'worn' ? Math.max(600, Math.min(6000, +p.ms || 0)) : BODY_LOOT_POUCH_MS;
+    bodyLootPend.set(socket.id, setTimeout(() => {
+      bodyLootPend.delete(socket.id);
+      if (currentAvatarRoom !== room) return;
+      const why2 = bodyLootCheck(socket, room, p.target, x, y);
+      if (why2) { socket.emit('body-loot-no', { target: p.target, why: why2 }); return; }
+      if (!bodyLootMove(room, socket, p.target, p)) { socket.emit('body-loot-no', { target: p.target, why: 'gone' }); socket.emit('body-loot', bodyLootList(p.target)); return; }
+      const vs = io.sockets.sockets.get(p.target); if (vs) sendInvSync(vs, room);
+      sendInvSync(socket, room);
+      socket.emit('body-loot', bodyLootList(p.target));
+      console.log(`body: ${socket.id} took ${p.k} ${p.slot || p.id || ''} from fainted ${p.target}`);
+    }, ms));
   });
   // ⭐ THE HOTBAR: which number holds what, and which one is in your hand. The client sends the whole bar on any
   // change (it is nine small entries); the server keeps it with what you carry and hands it back on the next sync.
