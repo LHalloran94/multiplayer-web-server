@@ -436,6 +436,14 @@ class Ledger {
   forgetEphemeral(key) {
     if (!this._persisted(key)) this.holdings.delete(key);
   }
+  // (2026-12-02, the body after death) a store that no longer exists (a kept body that went): its record and its rows, gone. ⚠️ Only once it is EMPTY —
+  //   the caller has already put everything in it into the world (`releaseHoldings`); this deletes nothing that is matter.
+  forget(key) {
+    this.holdings.delete(key); this.dirty.delete(key);
+    if (!this._persisted(key)) return;
+    try { for (const t of ['player_holdings', 'player_prima', 'player_refine', 'player_items', 'player_hotbar']) this.db.prepare('DELETE FROM ' + t + ' WHERE player_key = ?').run(key); }
+    catch (e) { console.error('ledger: forget failed for', key, e.message); }
+  }
 
   // ── persistence ────────────────────────────────────────────────────────────────────────────────────────
   // ⚠️ DELETE-THEN-INSERT per key, inside one transaction. An UPSERT per material would leave rows for

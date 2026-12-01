@@ -23833,6 +23833,11 @@ const bodyLootPend = new Map();    // looter socket.id → its pending take's ti
 const BODY_LOOT_REACH = 120, BODY_LOOT_FRESH = 2500, BODY_LOOT_POUCH_MS = 450;
 function bodyLootCheck(socket, room, target, x, y) {
   if (!room || typeof target !== 'string' || !target || target === socket.id) return 'none';
+  if (kbIs(target)) {   // (2026-12-02) a body left after a death: kept here, its place as its keeper last said (a moment old while it is dragged — the reach is wider)
+    const K = keptBodies.get(target); if (!K || K.room !== room) return 'gone';
+    if (!(isFinite(x) && isFinite(y)) || Math.hypot(x - K.x, y - K.y) > BODY_LOOT_REACH + 140) return 'far';
+    return invGatedRoom(room) ? '' : 'free';
+  }
   const V = bodyOutSeen.get(target);
   if (!V || V.room !== room || Date.now() - V.t > BODY_LOOT_FRESH) return 'awake';
   if (!(isFinite(x) && isFinite(y)) || Math.hypot(x - V.x, y - V.y) > BODY_LOOT_REACH) return 'far';
@@ -23841,21 +23846,116 @@ function bodyLootCheck(socket, room, target, x, y) {
   return '';
 }
 function bodyLootList(target) {
-  const s = ledger.snapshot(playerKeyFor(target));
+  const s = ledger.snapshot(kbIs(target) ? kbKey(target) : playerKeyFor(target));
   return { target, prima: s.prima | 0, mats: s.mats, items: s.items.filter(e => ITEMS.isItem(e[0])), worn: s.worn || {} };
 }
 // one take, carried out (after the wait and the second check): true = something moved
 function bodyLootMove(room, looter, target, p) {
-  const vk = playerKeyFor(target), mk = playerKeyFor(looter.id), W = ledger.worn(vk);
+  const kb = kbIs(target), vk = kb ? kbKey(target) : playerKeyFor(target), mk = playerKeyFor(looter.id), W = ledger.worn(vk);
   if (p.k === 'prima') { const n = ledger.realPrima(vk); if (n <= 0) return false; ledger.grantPrima(vk, -n, { real: true }); ledger.grantPrima(mk, n); return true; }
   if (p.k === 'mat') { const id = p.id | 0, n = ledger.countOf(vk, id); if (id <= 0 || n <= 0) return false; const got = ledger.spend(vk, id, n, { real: true }); if (got > 0) ledger.credit(mk, [[id, got]]); return got > 0; }
   if (p.k === 'item') { const id = String(p.id || ''); if (!ITEMS.isItem(id)) return false; let worn = 0; for (const k of Object.keys(W)) if (W[k] === id) worn++;
     const n = ledger.itemCount(vk, id) - worn; if (n <= 0) return false; const got = ledger.spendItem(vk, id, n); if (got > 0) ledger.creditItems(mk, [[id, got]]); return got > 0; }
   if (p.k === 'worn') { const slot = String(p.slot || ''), id = W[slot]; if (!ITEMS.WORN_SLOTS.includes(slot) || !id || ledger.itemCount(vk, id) < 1) return false;
     const got = ledger.spendItem(vk, id, 1); if (got < 1) return false; ledger.setWorn(vk, slot, null); ledger.creditItems(mk, [[id, 1]]);
+    if (kb) { io.to(room).emit('kb-worn', { id: target, w: wornWire(vk) }); return true; }   // (a kept body: every screen stops drawing it on the body)
     const vs = io.sockets.sockets.get(target); if (vs) wornTell(vs, room); return true; }
   return false;
 }
+// ══ THE BODY AFTER DEATH IS AN OBJECT (2026-12-02, scratchpad/kickoff_body.md §1 'THE BODY AFTER DEATH IS AN OBJECT') ═══════════════════════════════
+// A death where health is the body leaves the BODY as an object the world keeps — indefinitely — handled like a fainted body (client 16zs) and looted like one.
+//  · ITS THINGS: what was in the hands drops as now; EVERYTHING ELSE (worn gear and the inventory) moves into the body's OWN STORE — ledger key `d:kb:<id>`,
+//    saved as a player's is — conserving: what leaves the player is credited to the store, by the amounts taken. Admin mode keeps everything; a world with
+//    no economy (a sandbox) has nothing to move. Looting: the fainted player's checks and moves above (`bodyLootCheck` / `bodyLootList` / `bodyLootMove`).
+//  · WHO MOVES IT — ITS KEEPER: one player's game near it simulates it, as the test dummy is simulated (client 16zs): first the one who died (its game has the
+//    body's state), then — checked every second (`kbSweep`) — whoever is nearest within `keepR` once the keeper is gone or too far. Nobody near: it lies
+//    where it was. The keeper says where it is now and then (`kb-at`): that is what is saved, and where a new keeper starts it from.
+//  · THE LIMIT IS BY AREA, not per world (the Overworld is one world): more than `areaN` bodies within `areaR` of a new one → the oldest of them goes, and
+//    whatever was still on it drops to the ground as piles (`releaseHoldings` — never destroyed).
+//  · Ids are made by the dying player's game (`kb` + letters) so every screen that sees the death names the body at once (the 'death' event carries it).
+//  ⚠️ Position packets for a kept body ride the P2P MESH only (the keeper's own packets with `kb`); with the relay on they are dropped (`avt-pos`) — the relay
+//    keeps one record per sender. Bodies are then drawn where the server last heard they lay (`kb-at`), still.
+const KB = { areaR: 1500, areaN: 6, keepR: 2000, sweepMs: 1000, saveMs: 5000 };
+db.exec("CREATE TABLE IF NOT EXISTS kept_bodies (id TEXT PRIMARY KEY, room TEXT NOT NULL, x REAL NOT NULL, y REAL NOT NULL, born INTEGER NOT NULL, info TEXT NOT NULL DEFAULT '{}')");
+const _kbUp = db.prepare('INSERT INTO kept_bodies (id, room, x, y, born, info) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET x = excluded.x, y = excluded.y, info = excluded.info');
+const _kbDel = db.prepare('DELETE FROM kept_bodies WHERE id = ?');
+const keptBodies = new Map();   // id → { id, room, x, y, born, name, fill, sz, fn, keeper, dirty, savedAt }
+try { for (const r of db.prepare('SELECT id, room, x, y, born, info FROM kept_bodies').all()) { let i = {}; try { i = JSON.parse(r.info) || {}; } catch (e) {}
+  keptBodies.set(r.id, { id: r.id, room: r.room, x: +r.x, y: +r.y, born: +r.born, name: String(i.name || ''), fill: i.fill || null, sz: +i.sz || 0, fn: i.fn | 0, keeper: null }); }
+  if (keptBodies.size) console.log('[kb] ' + keptBodies.size + ' kept bodies loaded'); } catch (e) { console.warn('[kb] load failed:', e.message); }
+function kbIs(id) { return typeof id === 'string' && id.startsWith('kb') && /^kb[a-z0-9]{4,24}$/.test(id); }
+function kbKey(id) { return 'd:kb:' + id; }
+function kbWire(K) { return { id: K.id, x: Math.round(K.x), y: Math.round(K.y), k: K.keeper || null, name: K.name, fill: K.fill, sz: K.sz || undefined, fn: K.fn || undefined, born: K.born, w: wornWire(kbKey(K.id)) }; }
+function kbSave(K) { K.dirty = false; K.savedAt = Date.now(); try { _kbUp.run(K.id, K.room, K.x, K.y, K.born, JSON.stringify({ name: K.name, fill: K.fill, sz: K.sz, fn: K.fn })); } catch (e) { console.warn('[kb] save failed:', e.message); } }
+// ← avt-died / magic-died, with the id the dying game made. `withStore`: the world has an economy and they are not in admin mode — their things go onto it.
+function kbMake(socket, room, id, p, withStore) {
+  if (!room || !kbIs(id) || keptBodies.has(id)) return null;
+  const now = Date.now(); if (now - (socket._kbAt || 0) < 1500) return null; socket._kbAt = now;
+  // where it lies: the dying game's own word, if it agrees with its last beacon (a beacon is a moment old); else the beacon
+  const pos = lastBodyPos(room, socket.id), px = +p.x, py = +p.y, own = isFinite(px) && isFinite(py);
+  const x = own && (!pos || Math.hypot(px - pos.x, py - pos.y) < 400) ? px : pos ? pos.x : NaN, y = own && (!pos || Math.hypot(px - pos.x, py - pos.y) < 400) ? py : pos ? pos.y : NaN;
+  if (!isFinite(x) || !isFinite(y)) return null;
+  let fill = p.fill && typeof p.fill === 'object' && !Array.isArray(p.fill) ? p.fill : null;
+  if (fill) { try { if (JSON.stringify(fill).length > 8000) fill = null; } catch (e) { fill = null; } }   // (its look: a painted face may be too big to keep — then the plain one)
+  const K = { id, room, x, y, born: now, name: String(p.name || '').slice(0, 40), fill, sz: Math.max(0, Math.min(400, +p.sz || 0)), fn: Math.max(0, Math.min(16, p.fn | 0)), keeper: socket.id };
+  keptBodies.set(id, K);
+  if (withStore && invGatedRoom(room)) kbTakeIn(room, socket, K);
+  kbSave(K);
+  io.to(room).emit('kb-add', Object.assign(kbWire(K), { from: socket.id }));
+  kbAreaLimit(K);
+  return K;
+}
+// the dying player's things onto their body: the hands' things drop as themselves (as now); the rest — worn and carried — into its store
+function kbTakeIn(room, socket, K) {
+  const pk = playerKeyFor(socket.id), sk = kbKey(K.id), W = Object.assign({}, ledger.worn(pk)), hand = [];
+  { const s = eqObjs.get(socket.id), map = roomObjects[room]; if (s && map) for (const oid of s) { const o = map.get(oid); if (o && o.eq === socket.id && o.item && !o.pair) hand.push(o.item); } }
+  if (eqDropSocket(room, socket.id)) broadcastObjSt(room);
+  const held = ledger.takeAll(pk);
+  let dropped = 0;
+  for (const it of hand) { const e = held.items.find(q => q[0] === it && q[1] > 0); if (e && itemObjPlace(room, it, K.x + (dropped % 2 ? 14 : -14), K.y - 18, dropped % 2 ? 0.3 : -0.3, '', '')) { e[1]--; dropped++; } }
+  held.items = held.items.filter(e => e[1] > 0);
+  ledger.credit(sk, held.mats); ledger.creditItems(sk, held.items); if (held.prima > 0) ledger.grantPrima(sk, held.prima);
+  ledger.setHotbar(sk, [0, 0, 0, 0, 0, 0, 0, 0, 0], -1, 0);   // (a bar row is where worn gear is saved — `flush`)
+  for (const s of Object.keys(W)) { ledger.setWorn(pk, s, null); const id = W[s]; if (id && ITEMS.WORN_SLOTS.includes(s) && ledger.itemCount(sk, id) > 0) ledger.setWorn(sk, s, id); }
+  console.log(`kb: ${socket.id} died — ${held.mats.reduce((a, m) => a + m[1], 0)} cell(s) + ${held.prima} prima + ${held.items.reduce((a, e) => a + e[1], 0)} item(s) onto body ${K.id} (worn ${Object.keys(ledger.worn(sk)).length}), ${dropped} from the hands dropped`);
+}
+// too many bodies near a new one: the oldest of them go, their things onto the ground as piles
+function kbAreaLimit(K) {
+  const near = []; for (const Q of keptBodies.values()) if (Q.room === K.room && Math.hypot(Q.x - K.x, Q.y - K.y) <= KB.areaR) near.push(Q);
+  if (near.length <= KB.areaN) return;
+  near.sort((a, b) => a.born - b.born);
+  for (let i = 0, n = near.length - KB.areaN; i < near.length && n > 0; i++) if (near[i] !== K) { kbRemove(near[i], 'area'); n--; }
+}
+function kbRemove(K, why) {
+  const sk = kbKey(K.id);
+  for (const s of Object.keys(ledger.worn(sk))) ledger.setWorn(sk, s, null);
+  const h = ledger.snapshot(sk);
+  if (h.mats.length || h.prima > 0 || h.items.length) {
+    try { releaseHoldings(K.room, sk, K.x, K.y - 12, deathSpread(h.mats, h.prima, h.items)); } catch (e) { console.warn('[kb] its things could not be put down — the body stays:', e.message); return false; }
+    const left = ledger.snapshot(sk); if (left.mats.length || left.prima > 0 || left.items.length) { console.warn('[kb] its things were not all put down — the body stays'); return false; }
+  }
+  keptBodies.delete(K.id); try { _kbDel.run(K.id); } catch (e) {}
+  ledger.forget(sk);
+  io.to(K.room).emit('kb-gone', { id: K.id, why });
+  console.log(`kb: body ${K.id} gone (${why})`);
+  return true;
+}
+// every body in a world, to somebody arriving in it (an empty list too: it clears the last world's)
+function kbSendAll(socket, room) { const L = []; for (const K of keptBodies.values()) if (K.room === room) L.push(kbWire(K)); socket.emit('kb-all', L); }
+// ⭐ THE KEEPER, checked every second: kept while it is in the world and within reach (a little more than `keepR`, so it does not flicker at the edge); else the
+//   nearest player within `keepR`; else nobody. And the place saved now and then.
+function kbSweep() {
+  const now = Date.now();
+  for (const K of keptBodies.values()) {
+    const pool = roomAvt[K.room]; let cur = K.keeper;
+    if (cur && !(pool && pool.has(cur))) cur = null;
+    if (cur) { const q = lastBodyPos(K.room, cur); if (q && Math.hypot(q.x - K.x, q.y - K.y) > KB.keepR * 1.25) cur = null; }
+    if (!cur && pool) { let bd = KB.keepR; for (const sid of pool) { const q = lastBodyPos(K.room, sid); if (!q) continue; const d = Math.hypot(q.x - K.x, q.y - K.y); if (d < bd) { bd = d; cur = sid; } } }
+    if (cur !== K.keeper) { K.keeper = cur; io.to(K.room).emit('kb-keep', { id: K.id, k: cur, x: Math.round(K.x), y: Math.round(K.y) }); }
+    if (K.dirty && now - (K.savedAt || 0) > KB.saveMs) kbSave(K);
+  }
+}
+setInterval(kbSweep, KB.sweepMs);
 function lastBodyPos(room, sid) {
   const m = roomWhere[room];
   const r = m && m.get(sid);
@@ -27234,6 +27334,7 @@ io.on('connection', (socket) => {
     { const all = {}; let any = false; for (const sid of roomAvt[avRoom] || []) { if (sid === socket.id) continue; const w = wornWire(playerKeyFor(sid)); if (w) { all[sid] = w; any = true; } }
       if (any) socket.emit('avt-worn-all', all);
       const mine = wornWire(playerKeyFor(socket.id)); if (mine) socket.to(avRoom).emit('avt-worn', { id: socket.id, w: mine }); }
+    kbSendAll(socket, avRoom);   // (2026-12-02) the bodies kept in this world
     // ⭐ THE GROUND UNDER THE SPAWN, ASKED FOR BEFORE THE CLIENT CAN ASK FOR IT. The client holds its body still
     // until the chunks around its spawn have arrived (see the spawn gate in 16e), so how long that hold lasts is
     // decided entirely by how soon those chunks are queued. Waiting for the first beacon costs a round trip plus
@@ -27807,6 +27908,7 @@ io.on('connection', (socket) => {
   // id is stamped server-side (see relayPos), so a client cannot relay a packet wearing someone else's id.
   socket.on('avt-pos', (msg) => {
     if (!relayCfg.on || !currentAvatarRoom) return;
+    if (msg && msg.kb != null) return;   // (2026-12-02) a kept body's packet: mesh only (one record per sender here — it would overwrite the keeper's own)
     // (magic step 3i) a DOUBLE'S packet: only for a double this socket cast that is still out
     if (msg && msg.dbl != null) { const DQ = _magicDoubles.get(currentAvatarRoom), q = DQ && DQ.get(msg.dbl | 0); if (!q || q.by !== socket.id || Date.now() > q.until) return; msg.dbl = msg.dbl | 0; relayPos(currentAvatarRoom, socket.id, msg, roomDblPos); return; }
     relayPos(currentAvatarRoom, socket.id, msg);
@@ -28689,15 +28791,21 @@ io.on('connection', (socket) => {
   //  piles are real objects in real chunks and somebody else pays to receive them.
   // ══════════════════════════════════════════════════════════════════════════════════════════════════════════
   let lastDeathAt = 0;
-  socket.on('magic-died', () => { const t = Date.now(); if (currentAvatarRoom && t - (socket._magicDiedT || 0) > 1500) { socket._magicDiedT = t; magicDied(socket); } });   // (magic step 2: a death in a world where nothing is carried off — the client sends this instead of `avt-died`)
-  socket.on('avt-died', () => {
+  // (2026-12-02, the body after death) where health is the body the dying game names its body (`kb`) and says where it lies, its look and pose: the BODY IS KEPT
+  //   (`kbMake`) — in a world with nothing carried off, an empty body
+  socket.on('magic-died', (p) => { const t = Date.now(); if (currentAvatarRoom && t - (socket._magicDiedT || 0) > 1500) { socket._magicDiedT = t; magicDied(socket); }   // (magic step 2: a death in a world where nothing is carried off — the client sends this instead of `avt-died`)
+    if (currentAvatarRoom && p && kbIs(p.kb)) kbMake(socket, currentAvatarRoom, p.kb, p, false); });
+  socket.on('avt-died', (pd) => {
     if (!currentAvatarRoom) return;
     // (magic step 2) a death ends this life: what was learnt is forgotten (admin mode too — it keeps what you CARRY), and your own part of every spell changes
     { const t = Date.now(); if (t - (socket._magicDiedT || 0) > 1500) { socket._magicDiedT = t; magicDied(socket); } }
-    if (adminSockets.has(socket.id)) return;              // (2026-11-03, the user: in admin mode you keep what you carry when you die)
+    const kb = pd && kbIs(pd.kb) ? pd.kb : null;
+    if (adminSockets.has(socket.id)) { if (kb) kbMake(socket, currentAvatarRoom, kb, pd, false); return; }   // (2026-11-03, the user: in admin mode you keep what you carry when you die) — the body is still left, with nothing on it
     const now = Date.now();
     if (now - lastDeathAt < 1500) return;
     lastDeathAt = now;
+    // (the body after death) the hands' things drop, everything else stays ON THE BODY — its own store (`kbTakeIn`)
+    if (kb && kbMake(socket, currentAvatarRoom, kb, pd, true)) { sendInvSync(socket, currentAvatarRoom); wornTell(socket, currentAvatarRoom); return; }
     const p = lastBodyPos(currentAvatarRoom, socket.id);
     if (!p) return;                                       // no idea where they fell ⇒ they keep it (see lastBodyPos)
     const key = playerKeyFor(socket.id);
@@ -28714,6 +28822,16 @@ io.on('connection', (socket) => {
     else bodyOutSeen.delete(socket.id);
   });
   socket.on('disconnect', () => { bodyOutSeen.delete(socket.id); const T = bodyLootPend.get(socket.id); if (T) { clearTimeout(T); bodyLootPend.delete(socket.id); } });
+  // (the body after death) ADMIN MODE: every body kept in this world goes, its things onto the ground as piles (rigs clean up with it)
+  socket.on('kb-clear', () => { if (!currentAvatarRoom || !adminSockets.has(socket.id)) return; let n = 0; for (const K of [...keptBodies.values()]) if (K.room === currentAvatarRoom && kbRemove(K, 'clear')) n++; socket.emit('kb-cleared', { n }); });
+  // (the body after death) a kept body's keeper says where it lies (a second or so apart while it moves): saved, and told to the world (screens too far to be
+  //   sent its packets still have it where it is)
+  socket.on('kb-at', (p) => {
+    const K = p && keptBodies.get(p.id); if (!K || K.room !== currentAvatarRoom || K.keeper !== socket.id) return;
+    const x = +p.x, y = +p.y; if (!isFinite(x) || !isFinite(y) || Math.hypot(x - K.x, y - K.y) > 3000) return;
+    K.x = x; K.y = y; if (p.fn != null) K.fn = Math.max(0, Math.min(16, p.fn | 0)); K.dirty = true;
+    socket.to(K.room).emit('kb-at', { id: K.id, x: Math.round(x), y: Math.round(y) });
+  });
   socket.on('body-loot-open', (p) => {
     if (!p) return; const why = bodyLootCheck(socket, currentAvatarRoom, p.target, +p.x, +p.y);
     if (why) { socket.emit('body-loot-no', { target: p.target, why }); return; }
