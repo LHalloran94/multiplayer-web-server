@@ -60,6 +60,10 @@
     SNAPSHOT_HZ: 30        // broadcast rate
   };
 
+  // ---- FALLS: the second stage past MAX_VY (2026-12-02). A live object, set by the client's debug dials (Movement › 'Falls'); movement is the
+  //   client's own (p2p), so the server's copy keeping these defaults changes nothing anyone sees. `g2` px a step² · `top` px a step.
+  const FALL = { build: true, g2: 0.33, top: 40 };
+
   // ---- Stage layouts (must match the client's STAGE_LAYOUTS exactly) ----
   // Stage 6: the built-in floating platforms were removed — players build their own with the
   // hotbar Platform tool. Only the ground floor remains so there's footing at spawn. (Three
@@ -264,7 +268,16 @@
     const prevVy = s.vy;
     const isApex = !s.onGround && Math.abs(s.vy) < C.APEX_VY_THRESH;
     const gMult = isApex ? C.GRAVITY_APEX_MULT : (s.vy < 0 ? C.GRAVITY_UP_MULT : C.GRAVITY_DOWN_MULT);
-    s.vy = Math.min(s.vy + C.GRAVITY_BASE * gMult, C.MAX_VY);
+    // ⭐ FALLS (2026-12-02, build-order step 3 — the user: a fall keeps building speed; fall damage). Up to `MAX_VY` exactly as before. Past it, with
+    //   `FALL.build` on, a SECOND, slower stage carries on to `FALL.top` (only long falls get there). Off = today's cap.
+    //   `s.fallV` is how fast the body WOULD be falling by the second stage whether or not `build` is on: the landing's harm reads it (the user: the damage and
+    //   the speed are kept apart — the speed may not stay). Anything that slows the fall below the cap (liquid, a glide, a hold) resets it to the real speed.
+    if (FALL.build && s.vy >= C.MAX_VY) s.vy = Math.min(s.vy + FALL.g2, Math.max(FALL.top, C.MAX_VY));
+    else s.vy = Math.min(s.vy + C.GRAVITY_BASE * gMult, C.MAX_VY);
+    //   ⚠️ BY THE DISTANCE FALLEN, not by the step: held at the cap the body falls slower, takes more steps over the same height, and a per-step count made the same
+    //   fall harder with the speed switch off (measured: 100 cells → 30.3 off against 29.3 on). v² grows by 2·g2·(the distance this step), as the real speed's does.
+    if (s.vy >= C.MAX_VY - 1e-6) { const f = s.fallV > C.MAX_VY ? s.fallV : C.MAX_VY; s.fallV = Math.min(Math.max(FALL.top, C.MAX_VY), Math.max(s.vy, Math.sqrt(f * f + 2 * FALL.g2 * s.vy))); }
+    else s.fallV = s.vy;
 
     // Integrate + collide
     s.x += s.vx; s.y += s.vy;
@@ -720,7 +733,7 @@
   }
 
   return {
-    C, STAGE_LAYOUTS, layoutIndex, platformsFor, floorY, setBounds, boundsW, boundsH,
+    C, FALL, STAGE_LAYOUTS, layoutIndex, platformsFor, floorY, setBounds, boundsW, boundsH,
     createState, stepMovement, climbStep, climbKeys, climbJumpKeys, climbStep2, resolveGrabThrow, resolveCollisions, resolveOwnCollision, snapshot, applySnapshot,
     // ⭐ EXPORTED so the client asks THIS FILE what a body's dimensions are, rather than keeping a second
     // opinion. The clamp, the exponents and the mass law are physics and belong to the sim; a client that
