@@ -75,7 +75,7 @@
   //   `fade` (round 2, the user: at 100% a kick just before the ground still took a hurting fall under the harm line) the kick FADES in a fast fall: full
   //   while falling no faster than the jump's own take-off speed, nothing at `fade` (the falls' 'harmless below') — and at or past it there is no kick at
   //   all (the air jump is not spent). 0 = no fade (round 1's kick).
-  const JUMP = { on: false, vy: -14, apex: 0.68, cut: 0.45, air: 0.52, kick: false, kickK: 0.6, carry: false, walkK: 0.6, fade: 0 };
+  const JUMP = { on: false, vy: -14, apex: 0.68, cut: 0.45, air: 0.52, kick: false, kickK: 0.6, carry: false, walkK: 0.6, fade: 0, even: false };
 
   // ---- Stage layouts (must match the client's STAGE_LAYOUTS exactly) ----
   // Stage 6: the built-in floating platforms were removed — players build their own with the
@@ -262,7 +262,18 @@
       } else if (canJump) {
         s.vy = jumpVyOf(s); s.jumpBuffer = 0; s.coyote = 0;
       } else if (canDoubleJump) {
-        if (JUMP.on && JUMP.kick) {   // (JUMP) the KICK: never slows a rise; falling, a fixed bite off the speed — and off the harm's `fallV`, so it cannot erase a long fall
+        if (JUMP.on && JUMP.kick && JUMP.even) {   // (JUMP `even`, 2026-12-03 — the user: the double jump 'sometimes … gives you no extra height at all … inconsistent')
+          //   THE SAME HEIGHT WHENEVER YOU PRESS IT: rising, the kick adds a whole kick's height on top of where this jump would have peaked (speed² adds: √(v² + K²));
+          //   falling, a whole kick from where you are — fading in a fast fall as before (`fade`: none by 'harmless below', not spent past it). Round 2's kick only
+          //   topped the speed up to K, so pressed early in the rise (already nearly K) it added nothing.
+          const K = jumpVyOf(s) * JUMP.kickK;
+          if (s.vy < 0) s.vy = -Math.sqrt(s.vy * s.vy + K * K);
+          else {
+            const F = Math.max(s.fallV || 0, s.vy), f0 = Math.abs(jumpVyOf(s));
+            const k = JUMP.fade > f0 ? clamp(1 - (F - f0) / (JUMP.fade - f0), 0, 1) : 1;
+            s.vy = K * k; s.fallV = Math.max(0, s.vy);
+          }
+        } else if (JUMP.on && JUMP.kick) {   // (JUMP) the KICK: never slows a rise; falling, a fixed bite off the speed — and off the harm's `fallV`, so it cannot erase a long fall
           const K = jumpVyOf(s) * JUMP.kickK;
           if (s.vy < 0) s.vy = Math.min(s.vy, K);
           else {
