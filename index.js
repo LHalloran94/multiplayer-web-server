@@ -2058,7 +2058,7 @@ function sanitizeLevelCfg(l) {
   // ⭐⭐ #176 — THE MOVES THIS LEVEL SWITCHES OFF. Must agree with `LEVEL_MOVES` in the client's 01_state.js. Inline
   // rather than a shared constant because the probe rigs slice this file.
   if (Array.isArray(l.off)) {
-    const ok = ['glide', 'walls', 'djump', 'dash', 'slam', 'ball', 'grapple', 'punch', 'dig', 'size', 'ghost'];
+    const ok = ['glide', 'walls', 'djump', 'dash', 'slam', 'ball', 'grapple', 'punch', 'dig', 'size', 'ghost', 'ledge'];   // (2026-12-02: 'ledge' — the client's 16zv ledge grab)
     const off = [];
     for (const v of l.off) if (ok.includes(v) && !off.includes(v)) off.push(v);
     if (off.length) out.off = off;
