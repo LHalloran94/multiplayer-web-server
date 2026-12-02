@@ -64,6 +64,16 @@
   //   client's own (p2p), so the server's copy keeping these defaults changes nothing anyone sees. `g2` px a step² · `top` px a step.
   const FALL = { build: false, g2: 0.33, top: 40 };   // (round 2, the user: the speeding up OFF — "already impactful enough"; it outran the loading at times and the camera when zoomed in)
 
+  // ---- ⭐ JUMPS: the weightier jump (2026-12-02, build-order step 3 — memory project_falls_and_weighty_jumps). A live object like FALL, set each step by
+  //   the client (16zu `jumpCfgSync`) — ON only in the Overworld (the sandbox and Levels keep today's jump). `on` false = today's jump exactly (the constants
+  //   above). `vy` the jump's speed (in place of JUMP_VY) · `apex` the gravity at the top (in place of GRAVITY_APEX_MULT) · `cut` what letting go of jump
+  //   while rising leaves of the speed (today 0.45; 1 = no cut, the jump is committed) · `air` steering in the air (in place of AIR_ACCEL) · `kick` the
+  //   double jump as a KICK (a fixed push of `kickK` × the jump: rising, never slower than it was; falling, it takes that much off the fall speed — the
+  //   harm's `fallV` too, so it cannot erase a fall) instead of today's "set the speed to 0.78 × the jump" · `carry` MOMENTUM: in the air you cannot speed
+  //   up past the speed you left the ground with (never under walking pace, `walkK` × MAX_VX). The world's gravity (GRAVITY_BASE × DOWN_MULT) is NOT here:
+  //   ~25 things read it as the world's own.
+  const JUMP = { on: false, vy: -14, apex: 0.68, cut: 0.45, air: 0.52, kick: false, kickK: 0.6, carry: false, walkK: 0.6 };
+
   // ---- Stage layouts (must match the client's STAGE_LAYOUTS exactly) ----
   // Stage 6: the built-in floating platforms were removed — players build their own with the
   // hotbar Platform tool. Only the ground floor remains so there's footing at spawn. (Three
@@ -163,7 +173,9 @@
   // `speedMul` / `jumpMul` — optional per-body multipliers (#176: stone skin, spring boots). Absent = 1, so every
   // body that has never heard of them runs and jumps exactly as before.
   function maxVxOf(s) { return C.MAX_VX * clamp(Math.pow(sizeOf(s), C.SIZE_SPEED_POW), C.SIZE_SPEED_MIN, C.SIZE_SPEED_MAX) * (s.speedMul || 1); }
-  function jumpVyOf(s) { return C.JUMP_VY * clamp(Math.pow(sizeOf(s), C.SIZE_JUMP_POW), C.SIZE_JUMP_MIN, C.SIZE_JUMP_MAX) * (s.jumpMul || 1); }
+  function jumpVyOf(s) { return (JUMP.on ? JUMP.vy : C.JUMP_VY) * clamp(Math.pow(sizeOf(s), C.SIZE_JUMP_POW), C.SIZE_JUMP_MIN, C.SIZE_JUMP_MAX) * (s.jumpMul || 1); }
+  // today's jump whatever `JUMP` says — for what was tuned against it and is not a jump (the hook's pull up over a lip, 16za)
+  function jumpVyToday(s) { return C.JUMP_VY * clamp(Math.pow(sizeOf(s), C.SIZE_JUMP_POW), C.SIZE_JUMP_MIN, C.SIZE_JUMP_MAX) * (s.jumpMul || 1); }
 
   // ---- Platform + bounds collision (mirror of client resolveStage*) ----
   function resolveStageCollisions(s, P) {
@@ -246,17 +258,29 @@
       } else if (canJump) {
         s.vy = jumpVyOf(s); s.jumpBuffer = 0; s.coyote = 0;
       } else if (canDoubleJump) {
-        s.vy = jumpVyOf(s) * 0.78; s.hasDoubleJump = false; s.jumpBuffer = 0;
+        if (JUMP.on && JUMP.kick) {   // (JUMP) the KICK: never slows a rise; falling, a fixed bite off the speed — and off the harm's `fallV`, so it cannot erase a long fall
+          const K = jumpVyOf(s) * JUMP.kickK;
+          if (s.vy < 0) s.vy = Math.min(s.vy, K);
+          else { const F = Math.max(s.fallV || 0, s.vy), n = Math.max(F + K, K); s.vy = Math.min(n, C.MAX_VY); s.fallV = n; }
+        } else s.vy = jumpVyOf(s) * 0.78;
+        s.hasDoubleJump = false; s.jumpBuffer = 0;
       }
     }
 
     // Horizontal
+    if (s.onGround) s.airVx = Math.abs(s.vx);   // (JUMP `carry`) the speed you leave the ground with
     if (inputX !== 0) {
       if (s.onGround && Math.sign(inputX) !== Math.sign(s.vx) && Math.abs(s.vx) > 1.0) s.vx *= 0.40;
-      const accel = s.onGround ? C.ACCEL : C.AIR_ACCEL;
+      const accel = s.onGround ? C.ACCEL : (JUMP.on ? JUMP.air : C.AIR_ACCEL);
+      const vx0 = s.vx;
       s.vx += inputX * accel;
       const mvx = maxVxOf(s);
       s.vx = Math.max(-mvx, Math.min(mvx, s.vx));
+      // (JUMP `carry`) MOMENTUM: in the air no faster than you left the ground (at least walking pace) — only the speeding UP is held, never what you already have
+      if (JUMP.on && JUMP.carry && !s.onGround) {
+        const cap = Math.max(s.airVx || 0, C.MAX_VX * JUMP.walkK * clamp(Math.pow(sizeOf(s), C.SIZE_SPEED_POW), C.SIZE_SPEED_MIN, C.SIZE_SPEED_MAX));
+        if (Math.abs(s.vx) > cap && Math.abs(s.vx) > Math.abs(vx0)) s.vx = Math.sign(s.vx) * Math.max(cap, Math.sign(s.vx) === Math.sign(vx0) ? Math.abs(vx0) : 0);
+      }
     } else {
       s.vx *= s.onGround ? C.DECEL : C.AIR_DECEL;
       if (Math.abs(s.vx) < 0.05) s.vx = 0;
@@ -267,7 +291,7 @@
     // Gravity (asymmetric)
     const prevVy = s.vy;
     const isApex = !s.onGround && Math.abs(s.vy) < C.APEX_VY_THRESH;
-    const gMult = isApex ? C.GRAVITY_APEX_MULT : (s.vy < 0 ? C.GRAVITY_UP_MULT : C.GRAVITY_DOWN_MULT);
+    const gMult = isApex ? (JUMP.on ? JUMP.apex : C.GRAVITY_APEX_MULT) : (s.vy < 0 ? C.GRAVITY_UP_MULT : C.GRAVITY_DOWN_MULT);
     // ⭐ FALLS (2026-12-02, build-order step 3 — the user: a fall keeps building speed; fall damage). Up to `MAX_VY` exactly as before. Past it, with
     //   `FALL.build` on, a SECOND, slower stage carries on to `FALL.top` (only long falls get there). Off = today's cap.
     //   `s.fallV` is how fast the body WOULD be falling by the second stage whether or not `build` is on: the landing's harm reads it (the user: the damage and
@@ -294,7 +318,7 @@
     s.wasOnGround = s.onGround;
 
     // Variable jump height: releasing jump while rising cuts upward velocity
-    if (!input.jump && s.prevJump && s.vy < 0) s.vy *= 0.45;
+    if (!input.jump && s.prevJump && s.vy < 0) s.vy *= (JUMP.on ? JUMP.cut : 0.45);
 
     // Decay post-throw collision grace
     if (s.noCollideTicks > 0) { s.noCollideTicks--; if (s.noCollideTicks === 0) s.noCollideId = null; }
@@ -733,11 +757,11 @@
   }
 
   return {
-    C, FALL, STAGE_LAYOUTS, layoutIndex, platformsFor, floorY, setBounds, boundsW, boundsH,
+    C, FALL, JUMP, STAGE_LAYOUTS, layoutIndex, platformsFor, floorY, setBounds, boundsW, boundsH,
     createState, stepMovement, climbStep, climbKeys, climbJumpKeys, climbStep2, resolveGrabThrow, resolveCollisions, resolveOwnCollision, snapshot, applySnapshot,
     // ⭐ EXPORTED so the client asks THIS FILE what a body's dimensions are, rather than keeping a second
     // opinion. The clamp, the exponents and the mass law are physics and belong to the sim; a client that
     // computed its own would be the two-lists-of-materials bug in another costume.
-    sizeOf, bodyW, bodyH, bodyR, massOf, maxVxOf, jumpVyOf
+    sizeOf, bodyW, bodyH, bodyR, massOf, maxVxOf, jumpVyOf, jumpVyToday
   };
 });
