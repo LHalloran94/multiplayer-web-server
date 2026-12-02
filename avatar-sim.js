@@ -72,7 +72,10 @@
   //   harm's `fallV` too, so it cannot erase a fall) instead of today's "set the speed to 0.78 × the jump" · `carry` MOMENTUM: in the air you cannot speed
   //   up past the speed you left the ground with (never under walking pace, `walkK` × MAX_VX). The world's gravity (GRAVITY_BASE × DOWN_MULT) is NOT here:
   //   ~25 things read it as the world's own.
-  const JUMP = { on: false, vy: -14, apex: 0.68, cut: 0.45, air: 0.52, kick: false, kickK: 0.6, carry: false, walkK: 0.6 };
+  //   `fade` (round 2, the user: at 100% a kick just before the ground still took a hurting fall under the harm line) the kick FADES in a fast fall: full
+  //   while falling no faster than the jump's own take-off speed, nothing at `fade` (the falls' 'harmless below') — and at or past it there is no kick at
+  //   all (the air jump is not spent). 0 = no fade (round 1's kick).
+  const JUMP = { on: false, vy: -14, apex: 0.68, cut: 0.45, air: 0.52, kick: false, kickK: 0.6, carry: false, walkK: 0.6, fade: 0 };
 
   // ---- Stage layouts (must match the client's STAGE_LAYOUTS exactly) ----
   // Stage 6: the built-in floating platforms were removed — players build their own with the
@@ -238,7 +241,8 @@
     }
 
     const canJump = s.onGround || s.coyote > 0;
-    const canDoubleJump = !canJump && s.hasDoubleJump && s.wallSlideDir === 0;
+    const canDoubleJump = !canJump && s.hasDoubleJump && s.wallSlideDir === 0
+      && !(JUMP.on && JUMP.kick && JUMP.fade > 0 && s.vy >= 0 && Math.max(s.fallV || 0, s.vy) >= JUMP.fade);   // (JUMP) too fast: no kick, not spent
     const canWallJump = s.wallSlideDir !== 0 && !s.onGround;
 
     if (s.jumpBuffer > 0) {
@@ -261,7 +265,11 @@
         if (JUMP.on && JUMP.kick) {   // (JUMP) the KICK: never slows a rise; falling, a fixed bite off the speed — and off the harm's `fallV`, so it cannot erase a long fall
           const K = jumpVyOf(s) * JUMP.kickK;
           if (s.vy < 0) s.vy = Math.min(s.vy, K);
-          else { const F = Math.max(s.fallV || 0, s.vy), n = Math.max(F + K, K); s.vy = Math.min(n, C.MAX_VY); s.fallV = n; }
+          else {
+            const F = Math.max(s.fallV || 0, s.vy), f0 = Math.abs(jumpVyOf(s));
+            const k = JUMP.fade > f0 ? clamp(1 - (F - f0) / (JUMP.fade - f0), 0, 1) : 1;
+            const n = Math.max(F + K * k, K * k); s.vy = Math.min(n, C.MAX_VY); s.fallV = n;
+          }
         } else s.vy = jumpVyOf(s) * 0.78;
         s.hasDoubleJump = false; s.jumpBuffer = 0;
       }
