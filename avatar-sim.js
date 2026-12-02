@@ -62,7 +62,7 @@
 
   // ---- FALLS: the second stage past MAX_VY (2026-12-02). A live object, set by the client's debug dials (Movement › 'Falls'); movement is the
   //   client's own (p2p), so the server's copy keeping these defaults changes nothing anyone sees. `g2` px a step² · `top` px a step.
-  const FALL = { build: true, g2: 0.33, top: 40 };
+  const FALL = { build: false, g2: 0.33, top: 40 };   // (round 2, the user: the speeding up OFF — "already impactful enough"; it outran the loading at times and the camera when zoomed in)
 
   // ---- Stage layouts (must match the client's STAGE_LAYOUTS exactly) ----
   // Stage 6: the built-in floating platforms were removed — players build their own with the
