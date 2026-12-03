@@ -433,7 +433,7 @@
     //   `PW_STONE_SPELL_BIT` tells a spell's stone from a pickup's) · FINS: swim faster, the water's lift off (stay at any depth), less drag · NIGHT EYES: your own view's
     //   darkness lifted to a cold grey-green (the light's floor, on the card), glowing slit eyes on your face for everybody else
     stoneskin: { name: 'Stone skin', school: 'alteration', form: 'self', tier: 1, cd: 25, stance: 'raise', kind: 'boon', pw: 'stone', secs: 15, learn: 5, aim: 'self', reach: 240, fx: '#a8a49a', plain: { keys: [D, D, U, D, D], rune: [1, 0, 3, 6, 8] } },
-    fins: { name: 'Fins', school: 'alteration', form: 'self', tier: 0, cd: 15, stance: 'raise', kind: 'boon', pw: 'fins', secs: 30, aim: 'self', reach: 240, learn: 3, fx: '#5fc8c0', plain: { keys: [L, R, L, R, D], rune: [3, 1, 5, 8, 6] } },
+    fins: { name: 'Piscis', school: 'alteration', form: 'self', tier: 0, cd: 15, stance: 'raise', kind: 'boon', pw: 'fins', secs: 30, aim: 'self', reach: 240, learn: 3, fx: '#5fc8c0', plain: { keys: [L, R, L, R, D], rune: [3, 1, 5, 8, 6] } },
     nighteyes: { name: 'Night eyes', school: 'alteration', form: 'self', tier: 0, cd: 15, stance: 'raise', kind: 'boon', pw: 'nighteyes', secs: 30, aim: 'self', reach: 240, learn: 3, fx: '#c8f070', plain: { keys: [U, L, R, U, U], rune: [6, 0, 4, 8, 2] } },
     // ⭐ STEP 15b (2026-11-24, kickoff §'STEP 15 — ALTERATION') GASEOUS FORM (boon 'gas', `secs` s: a drifting mist the size of the smallest body — it squeezes through gaps, floats on the
     //   movement keys, is not solid to anybody, nothing in its hands; if it ends where the body does not fit, you are CRUSHED) · RUBBER BODY (boon 'rubber': you bounce off the ground
