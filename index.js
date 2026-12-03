@@ -23881,12 +23881,12 @@ const _kbUp = db.prepare('INSERT INTO kept_bodies (id, room, x, y, born, info) V
 const _kbDel = db.prepare('DELETE FROM kept_bodies WHERE id = ?');
 const keptBodies = new Map();   // id → { id, room, x, y, born, name, fill, sz, fn, keeper, dirty, savedAt }
 try { for (const r of db.prepare('SELECT id, room, x, y, born, info FROM kept_bodies').all()) { let i = {}; try { i = JSON.parse(r.info) || {}; } catch (e) {}
-  keptBodies.set(r.id, { id: r.id, room: r.room, x: +r.x, y: +r.y, born: +r.born, name: String(i.name || ''), fill: i.fill || null, sz: +i.sz || 0, fn: i.fn | 0, keeper: null }); }
+  keptBodies.set(r.id, { id: r.id, room: r.room, x: +r.x, y: +r.y, born: +r.born, name: String(i.name || ''), fill: i.fill || null, sz: +i.sz || 0, fn: i.fn | 0, dr: i.dr ? 1 : 0, keeper: null }); }
   if (keptBodies.size) console.log('[kb] ' + keptBodies.size + ' kept bodies loaded'); } catch (e) { console.warn('[kb] load failed:', e.message); }
 function kbIs(id) { return typeof id === 'string' && id.startsWith('kb') && /^kb[a-z0-9]{4,24}$/.test(id); }
 function kbKey(id) { return 'd:kb:' + id; }
-function kbWire(K) { return { id: K.id, x: Math.round(K.x), y: Math.round(K.y), k: K.keeper || null, name: K.name, fill: K.fill, sz: K.sz || undefined, fn: K.fn || undefined, born: K.born, w: wornWire(kbKey(K.id)) }; }
-function kbSave(K) { K.dirty = false; K.savedAt = Date.now(); try { _kbUp.run(K.id, K.room, K.x, K.y, K.born, JSON.stringify({ name: K.name, fill: K.fill, sz: K.sz, fn: K.fn })); } catch (e) { console.warn('[kb] save failed:', e.message); } }
+function kbWire(K) { return { id: K.id, x: Math.round(K.x), y: Math.round(K.y), k: K.keeper || null, name: K.name, fill: K.fill, sz: K.sz || undefined, fn: K.fn || undefined, dr: K.dr || undefined, born: K.born, w: wornWire(kbKey(K.id)) }; }   // (dr: it drowned — its look, client 16zs/16zx)
+function kbSave(K) { K.dirty = false; K.savedAt = Date.now(); try { _kbUp.run(K.id, K.room, K.x, K.y, K.born, JSON.stringify({ name: K.name, fill: K.fill, sz: K.sz, fn: K.fn, dr: K.dr || 0 })); } catch (e) { console.warn('[kb] save failed:', e.message); } }
 // ← avt-died / magic-died, with the id the dying game made. `withStore`: the world has an economy and they are not in admin mode — their things go onto it.
 function kbMake(socket, room, id, p, withStore) {
   if (!room || !kbIs(id) || keptBodies.has(id)) return null;
@@ -23897,7 +23897,7 @@ function kbMake(socket, room, id, p, withStore) {
   if (!isFinite(x) || !isFinite(y)) return null;
   let fill = p.fill && typeof p.fill === 'object' && !Array.isArray(p.fill) ? p.fill : null;
   if (fill) { try { if (JSON.stringify(fill).length > 8000) fill = null; } catch (e) { fill = null; } }   // (its look: a painted face may be too big to keep — then the plain one)
-  const K = { id, room, x, y, born: now, name: String(p.name || '').slice(0, 40), fill, sz: Math.max(0, Math.min(400, +p.sz || 0)), fn: Math.max(0, Math.min(16, p.fn | 0)), keeper: socket.id };
+  const K = { id, room, x, y, born: now, name: String(p.name || '').slice(0, 40), fill, sz: Math.max(0, Math.min(400, +p.sz || 0)), fn: Math.max(0, Math.min(16, p.fn | 0)), dr: p.dr ? 1 : 0, keeper: socket.id };
   keptBodies.set(id, K);
   if (withStore && invGatedRoom(room)) kbTakeIn(room, socket, K);
   kbSave(K);
