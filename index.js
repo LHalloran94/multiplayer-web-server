@@ -23883,18 +23883,21 @@ const KB = { areaR: 1500, areaN: 6, keepR: 2000, sweepMs: 1000, saveMs: 5000, ar
 //   `KB.areaR` each one more adds `crowdK` to the rate — and past `crowdMax` the oldest skip ahead to the background stage (cheap; gear still on, still lootable). Past
 //   `worldTarget` bodies in the whole world every clock runs a little faster. Nothing is ever destroyed before the bones crumble (`crumbleOn`, part 3 of the build).
 //   Every screen draws the stage from `dk` (`kb-dk` every `tellMs`, with each body's rate so it is carried on between).
-const KBD = { envRate: { '': 1, water: 2, dry: 0.25, cold: 0.1, fire: 180, lava: 1500 }, crowdN: 6, crowdK: 0.5, crowdMax: 20, bgAt: 24, crumbleAt: 72.25, crumbleOn: 0, worldTarget: 300, speed: 1, tellMs: 10000 };
+const KBD = { envRate: { '': 1, water: 2, dry: 0.25, cold: 0.1, fire: 180, lava: 1500 }, crowdN: 6, crowdK: 0.5, crowdMax: 20, bgAt: 24, crumbleAt: 72.25, crumbleOn: 1, worldTarget: 300, speed: 1, tellMs: 10000 };
 db.exec("CREATE TABLE IF NOT EXISTS kept_bodies (id TEXT PRIMARY KEY, room TEXT NOT NULL, x REAL NOT NULL, y REAL NOT NULL, born INTEGER NOT NULL, info TEXT NOT NULL DEFAULT '{}')");
 const _kbUp = db.prepare('INSERT INTO kept_bodies (id, room, x, y, born, info) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET x = excluded.x, y = excluded.y, info = excluded.info');
 const _kbDel = db.prepare('DELETE FROM kept_bodies WHERE id = ?');
 const keptBodies = new Map();   // id → { id, room, x, y, born, name, fill, sz, fn, keeper, dirty, savedAt }
 try { for (const r of db.prepare('SELECT id, room, x, y, born, info FROM kept_bodies').all()) { let i = {}; try { i = JSON.parse(r.info) || {}; } catch (e) {}
-  keptBodies.set(r.id, { id: r.id, room: r.room, x: +r.x, y: +r.y, born: +r.born, name: String(i.name || ''), fill: i.fill || null, sz: +i.sz || 0, fn: i.fn | 0, dr: i.dr ? 1 : 0, q: Array.isArray(i.q) && i.q.length === 4 ? i.q : null, lf: i.lf != null ? (i.lf ? 1 : 0) : null, dk: +i.dk > 0 ? +i.dk : 0, env: typeof i.env === 'string' ? i.env : '', keeper: null }); }
+  keptBodies.set(r.id, { id: r.id, room: r.room, x: +r.x, y: +r.y, born: +r.born, name: String(i.name || ''), fill: i.fill || null, sz: +i.sz || 0, fn: i.fn | 0, dr: i.dr ? 1 : 0, q: Array.isArray(i.q) && i.q.length === 4 ? i.q : null, lf: i.lf != null ? (i.lf ? 1 : 0) : null, dk: +i.dk > 0 ? +i.dk : 0, env: typeof i.env === 'string' ? i.env : '', ex: kbExOf(i.ex), keeper: null }); }
   if (keptBodies.size) console.log('[kb] ' + keptBodies.size + ' kept bodies loaded'); } catch (e) { console.warn('[kb] load failed:', e.message); }
+// (2026-12-04, decay part 3) what it has been through: decay hours spent in water, in the dry, in fire (its looks follow these — waxy, leathery, charred — never where it lies NOW)
+function kbExOf(v) { return Array.isArray(v) ? [0, 1, 2].map(j => Math.max(0, Math.min(500, +v[j] || 0))) : [0, 0, 0]; }
+function kbExWire(K) { return (K.ex || [0, 0, 0]).map(v => +(+v).toFixed(3)); }
 function kbIs(id) { return typeof id === 'string' && id.startsWith('kb') && /^kb[a-z0-9]{4,24}$/.test(id); }
 function kbKey(id) { return 'd:kb:' + id; }
-function kbWire(K) { return { id: K.id, x: Math.round(K.x), y: Math.round(K.y), k: K.keeper || null, name: K.name, fill: K.fill, sz: K.sz || undefined, fn: K.fn || undefined, dr: K.dr || undefined, q: K.q || undefined, lf: K.lf != null ? K.lf : undefined, born: K.born, dk: +(K.dk || 0).toFixed(4), dkr: +(K.rate || 0).toFixed(4), w: wornWire(kbKey(K.id)) }; }   // (dr: it drowned — its look, client 16zs/16zx)
-function kbSave(K) { K.dirty = false; K.savedAt = Date.now(); try { _kbUp.run(K.id, K.room, K.x, K.y, K.born, JSON.stringify({ name: K.name, fill: K.fill, sz: K.sz, fn: K.fn, dr: K.dr || 0, q: K.q || null, lf: K.lf != null ? K.lf : null, dk: +(K.dk || 0).toFixed(4), env: K.env || '' })); } catch (e) { console.warn('[kb] save failed:', e.message); } }
+function kbWire(K) { return { id: K.id, x: Math.round(K.x), y: Math.round(K.y), k: K.keeper || null, name: K.name, fill: K.fill, sz: K.sz || undefined, fn: K.fn || undefined, dr: K.dr || undefined, q: K.q || undefined, lf: K.lf != null ? K.lf : undefined, born: K.born, dk: +(K.dk || 0).toFixed(4), dkr: +(K.rate || 0).toFixed(4), ex: kbExWire(K), w: wornWire(kbKey(K.id)) }; }   // (dr: it drowned — its look, client 16zs/16zx)
+function kbSave(K) { K.dirty = false; K.savedAt = Date.now(); try { _kbUp.run(K.id, K.room, K.x, K.y, K.born, JSON.stringify({ name: K.name, fill: K.fill, sz: K.sz, fn: K.fn, dr: K.dr || 0, q: K.q || null, lf: K.lf != null ? K.lf : null, dk: +(K.dk || 0).toFixed(4), env: K.env || '', ex: kbExWire(K) })); } catch (e) { console.warn('[kb] save failed:', e.message); } }
 // ← avt-died / magic-died, with the id the dying game made. `withStore`: the world has an economy and they are not in admin mode — their things go onto it.
 function kbMake(socket, room, id, p, withStore) {
   if (!room || !kbIs(id) || keptBodies.has(id)) return null;
@@ -23905,7 +23908,7 @@ function kbMake(socket, room, id, p, withStore) {
   if (!isFinite(x) || !isFinite(y)) return null;
   let fill = p.fill && typeof p.fill === 'object' && !Array.isArray(p.fill) ? p.fill : null;
   if (fill) { try { if (JSON.stringify(fill).length > 8000) fill = null; } catch (e) { fill = null; } }   // (its look: a painted face may be too big to keep — then the plain one)
-  const K = { id, room, x, y, born: now, name: String(p.name || '').slice(0, 40), fill, sz: Math.max(0, Math.min(400, +p.sz || 0)), fn: Math.max(0, Math.min(16, p.fn | 0)), dr: p.dr ? 1 : 0, dk: 0, env: '', keeper: socket.id };
+  const K = { id, room, x, y, born: now, name: String(p.name || '').slice(0, 40), fill, sz: Math.max(0, Math.min(400, +p.sz || 0)), fn: Math.max(0, Math.min(16, p.fn | 0)), dr: p.dr ? 1 : 0, dk: 0, env: '', ex: [0, 0, 0], keeper: socket.id };
   keptBodies.set(id, K);
   if (withStore && invGatedRoom(room)) kbTakeIn(room, socket, K);
   kbSave(K);
@@ -23980,12 +23983,12 @@ function kbDecayStep(now) {
     if (near.length > KBD.crowdMax) { near.sort((a, b) => a.born - b.born); for (let i = 0, n = near.length - KBD.crowdMax; i < near.length && n > 0; i++) if ((near[i].dk || 0) < KBD.bgAt) { near[i].dk = KBD.bgAt; near[i].dirty = true; n--; kbTellNow = true; } }
   }
   for (const K of keptBodies.values()) {
-    if (dt > 0) K.dk = (K.dk || 0) + dt / 3600000 * (K.rate || 0);
+    if (dt > 0) { const dd = dt / 3600000 * (K.rate || 0), j = K.env === 'water' ? 0 : K.env === 'dry' ? 1 : K.env === 'fire' || K.env === 'lava' ? 2 : -1; K.dk = (K.dk || 0) + dd; if (j >= 0) { if (!K.ex) K.ex = [0, 0, 0]; K.ex[j] = Math.min(500, K.ex[j] + dd); } }
     if (Math.abs((K.dk || 0) - (K.dkSaved || 0)) > 0.05) { K.dkSaved = K.dk; K.dirty = true; }
-    if (KBD.crumbleOn && K.dk >= KBD.crumbleAt) kbRemove(K, 'crumbled');
+    if (KBD.crumbleOn && K.dk >= KBD.crumbleAt && now - (K.rmFailAt || 0) > 60000 && !kbRemove(K, 'crumbled')) K.rmFailAt = now;   // (crumbled to dust: its things left as piles where it lay — tried again a minute later if they could not be put down)
   }
   if (kbTellNow || now - kbTellAt > KBD.tellMs) { kbTellNow = false; kbTellAt = now;
-    for (const [room, L] of byRoom) io.to(room).emit('kb-dk', { L: L.map(K => [K.id, +(K.dk || 0).toFixed(4), +(K.rate || 0).toFixed(4), K.env || '']), sp: KBD.speed }); }
+    for (const [room, L] of byRoom) io.to(room).emit('kb-dk', { L: L.map(K => [K.id, +(K.dk || 0).toFixed(4), +(K.rate || 0).toFixed(4), K.env || '', kbExWire(K)]), sp: KBD.speed }); }
 }
 function lastBodyPos(room, sid) {
   const m = roomWhere[room];
@@ -28873,6 +28876,7 @@ io.on('connection', (socket) => {
     if (!adminSockets.has(socket.id)) { socket.emit('kb-decay-st', { sp: KBD.speed, no: 'admin' }); return; }
     if (isFinite(+p.sp) && +p.sp > 0) KBD.speed = Math.max(0.01, Math.min(100000, +p.sp));
     if (isFinite(+p.dk) && +p.dk >= 0) for (const K of keptBodies.values()) if (K.room === currentAvatarRoom) { K.dk = Math.min(200, +p.dk); K.dirty = true; }
+    if (Array.isArray(p.ex)) for (const K of keptBodies.values()) if (K.room === currentAvatarRoom) { K.ex = kbExOf(p.ex); K.dirty = true; }   // (test: what it has been through)
     kbTellNow = true; kbDecayStep(Date.now());
     socket.emit('kb-decay-st', { sp: KBD.speed });
   });
