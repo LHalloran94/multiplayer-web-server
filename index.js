@@ -23883,15 +23883,18 @@ const KB = { areaR: 1500, areaN: 6, keepR: 2000, sweepMs: 1000, saveMs: 5000, ar
 //   `KB.areaR` each one more adds `crowdK` to the rate — and past `crowdMax` the oldest skip ahead to the background stage (cheap; gear still on, still lootable). Past
 //   `worldTarget` bodies in the whole world every clock runs a little faster. Nothing is ever destroyed before the bones crumble (`crumbleOn`, part 3 of the build).
 //   Every screen draws the stage from `dk` (`kb-dk` every `tellMs`, with each body's rate so it is carried on between).
-const KBD = { envRate: { '': 1, water: 2, dry: 0.25, cold: 0.1, fire: 180, lava: 1500 }, crowdN: 6, crowdK: 0.5, crowdMax: 20, bgAt: 24, crumbleAt: 72.25, crumbleOn: 1, worldTarget: 300, speed: 1, tellMs: 10000 };
+const KBD = { envRate: { '': 1, water: 2, dry: 0.25, cold: 0.1, fire: 180, lava: 1500 }, crowdN: 6, crowdK: 0.5, crowdMax: 20, bgAt: 24, crumbleAt: 36, crumbleOn: 1, worldTarget: 300, speed: 1, tellMs: 10000 };
 db.exec("CREATE TABLE IF NOT EXISTS kept_bodies (id TEXT PRIMARY KEY, room TEXT NOT NULL, x REAL NOT NULL, y REAL NOT NULL, born INTEGER NOT NULL, info TEXT NOT NULL DEFAULT '{}')");
 const _kbUp = db.prepare('INSERT INTO kept_bodies (id, room, x, y, born, info) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET x = excluded.x, y = excluded.y, info = excluded.info');
 const _kbDel = db.prepare('DELETE FROM kept_bodies WHERE id = ?');
 const keptBodies = new Map();   // id → { id, room, x, y, born, name, fill, sz, fn, keeper, dirty, savedAt }
 try { for (const r of db.prepare('SELECT id, room, x, y, born, info FROM kept_bodies').all()) { let i = {}; try { i = JSON.parse(r.info) || {}; } catch (e) {}
-  keptBodies.set(r.id, { id: r.id, room: r.room, x: +r.x, y: +r.y, born: +r.born, name: String(i.name || ''), fill: i.fill || null, sz: +i.sz || 0, fn: i.fn | 0, dr: i.dr ? 1 : 0, bn: kbBnOf(i.bn), q: Array.isArray(i.q) && i.q.length === 4 ? i.q : null, lf: i.lf != null ? (i.lf ? 1 : 0) : null, dk: +i.dk > 0 ? +i.dk : 0, env: typeof i.env === 'string' ? i.env : '', ex: kbExOf(i.ex), keeper: null }); }
+  keptBodies.set(r.id, { id: r.id, room: r.room, x: +r.x, y: +r.y, born: +r.born, name: String(i.name || ''), fill: i.fill || null, sz: +i.sz || 0, fn: i.fn | 0, dr: i.dr ? 1 : 0, bn: kbBnOf(i.bn), q: Array.isArray(i.q) && i.q.length === 4 ? i.q : null, lf: i.lf != null ? (i.lf ? 1 : 0) : null, dk: kbDkMigrate(+i.dk > 0 ? +i.dk : 0, i.cv), cv: 2, env: typeof i.env === 'string' ? i.env : '', ex: kbExOf(i.ex), keeper: null, dirty: i.cv !== 2 && +i.dk > 24 }); }
   if (keptBodies.size) console.log('[kb] ' + keptBodies.size + ' kept bodies loaded'); } catch (e) { console.warn('[kb] load failed:', e.message); }
 // (2026-12-04, decay part 3) what it has been through: decay hours spent in water, in the dry, in fire (its looks follow these — waxy, leathery, charred — never where it lies NOW)
+// (2026-12-05, decay round 22) the bones in the background crumble from 24 h to 36 h now (was 72 → 72.25 h): a body saved under the old clock and already past 24 h has its
+//   time beyond 24 h shrunk once in the same proportion (48 h → 12 h), so nothing that was lying in the background vanishes at the first start
+function kbDkMigrate(dk, cv) { return cv === 2 || !(dk > 24) ? dk : 24 + (dk - 24) * 12 / 48.25; }
 function kbExOf(v) { return Array.isArray(v) ? [0, 1, 2].map(j => Math.max(0, Math.min(500, +v[j] || 0))) : [0, 0, 0]; }
 function kbExWire(K) { return (K.ex || [0, 0, 0]).map(v => +(+v).toFixed(3)); }
 function kbIs(id) { return typeof id === 'string' && id.startsWith('kb') && /^kb[a-z0-9]{4,24}$/.test(id); }
@@ -23899,7 +23902,7 @@ function kbKey(id) { return 'd:kb:' + id; }
 // (corpse decay round 21) the body's bones at its death — the skull's 5 regions, the ribs' 4, each 0…1 (client 16zz: dents, breaks, a caved-in skull opened)
 function kbBnOf(v) { return Array.isArray(v) && v.length === 9 && v.every(x => isFinite(+x)) ? v.map(x => Math.round(Math.max(0, Math.min(1, +x)) * 100) / 100) : null; }
 function kbWire(K) { return { id: K.id, x: Math.round(K.x), y: Math.round(K.y), k: K.keeper || null, name: K.name, fill: K.fill, sz: K.sz || undefined, fn: K.fn || undefined, dr: K.dr || undefined, bn: K.bn || undefined, q: K.q || undefined, lf: K.lf != null ? K.lf : undefined, born: K.born, dk: +(K.dk || 0).toFixed(4), dkr: +(K.rate || 0).toFixed(4), ex: kbExWire(K), w: wornWire(kbKey(K.id)) }; }   // (dr: it drowned — its look, client 16zs/16zx)
-function kbSave(K) { K.dirty = false; K.savedAt = Date.now(); try { _kbUp.run(K.id, K.room, K.x, K.y, K.born, JSON.stringify({ name: K.name, fill: K.fill, sz: K.sz, fn: K.fn, dr: K.dr || 0, bn: K.bn || null, q: K.q || null, lf: K.lf != null ? K.lf : null, dk: +(K.dk || 0).toFixed(4), env: K.env || '', ex: kbExWire(K) })); } catch (e) { console.warn('[kb] save failed:', e.message); } }
+function kbSave(K) { K.dirty = false; K.savedAt = Date.now(); try { _kbUp.run(K.id, K.room, K.x, K.y, K.born, JSON.stringify({ name: K.name, fill: K.fill, sz: K.sz, fn: K.fn, dr: K.dr || 0, bn: K.bn || null, q: K.q || null, lf: K.lf != null ? K.lf : null, dk: +(K.dk || 0).toFixed(4), env: K.env || '', ex: kbExWire(K), cv: 2 })); } catch (e) { console.warn('[kb] save failed:', e.message); } }
 // ← avt-died / magic-died, with the id the dying game made. `withStore`: the world has an economy and they are not in admin mode — their things go onto it.
 function kbMake(socket, room, id, p, withStore) {
   if (!room || !kbIs(id) || keptBodies.has(id)) return null;
@@ -28871,6 +28874,14 @@ io.on('connection', (socket) => {
     if (p.lf != null) K.lf = p.lf ? 1 : 0;
     if (typeof p.env === 'string' && KBD.envRate[p.env] != null && p.env !== (K.env || '')) { K.env = p.env; kbTellNow = true; }   // (decay: what it lies in)
     socket.to(K.room).emit('kb-at', { id: K.id, x: Math.round(x), y: Math.round(y) });
+  });
+  // (2026-12-05, decay round 22 — the user: skeletons' bones broken by being hit) a kept body's keeper says a blow broke its bones further: the record only ever grows
+  //   (each of the 9 regions the larger of the two), saved, and told to the world
+  socket.on('kb-bone', (p) => {
+    const K = p && keptBodies.get(p.id); if (!K || K.room !== currentAvatarRoom || K.keeper !== socket.id) return;
+    const b = kbBnOf(p.bn); if (!b) return; const o = K.bn || [0, 0, 0, 0, 0, 0, 0, 0, 0];
+    K.bn = o.map((v, i) => Math.max(+v || 0, b[i])); K.dirty = true;
+    io.to(K.room).emit('kb-bone', { id: K.id, bn: K.bn });
   });
   // (decay) TESTING, admin mode only: the clock's speed for every world (`sp`: 1 = real time; 360 = 6 h in a minute) and/or every body in this world set to `dk` hours
   socket.on('kb-decay', (p) => {
