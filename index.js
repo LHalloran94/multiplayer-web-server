@@ -23908,7 +23908,7 @@ function kbMake(socket, room, id, p, withStore) {
   if (!isFinite(x) || !isFinite(y)) return null;
   let fill = p.fill && typeof p.fill === 'object' && !Array.isArray(p.fill) ? p.fill : null;
   if (fill) { try { if (JSON.stringify(fill).length > 8000) fill = null; } catch (e) { fill = null; } }   // (its look: a painted face may be too big to keep — then the plain one)
-  const K = { id, room, x, y, born: now, name: String(p.name || '').slice(0, 40), fill, sz: Math.max(0, Math.min(400, +p.sz || 0)), fn: Math.max(0, Math.min(16, p.fn | 0)), dr: p.dr ? 1 : 0, dk: 0, env: '', ex: [0, 0, 0], keeper: socket.id };
+  const K = { id, room, x, y, born: now, name: String(p.name || '').slice(0, 40), fill, sz: Math.max(0, Math.min(400, +p.sz || 0)), fn: Math.max(0, Math.min(16, p.fn | 0)), dr: p.dr ? 1 : 0, dk: 0, env: '', ex: [0, 0, Math.max(0, Math.min(8, +p.bx || 0))], keeper: socket.id };   // (bx, 2026-12-04: burned to death — it starts charred)
   keptBodies.set(id, K);
   if (withStore && invGatedRoom(room)) kbTakeIn(room, socket, K);
   kbSave(K);
