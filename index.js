@@ -23875,18 +23875,26 @@ function bodyLootMove(room, looter, target, p) {
 //  · Ids are made by the dying player's game (`kb` + letters) so every screen that sees the death names the body at once (the 'death' event carries it).
 //  ⚠️ Position packets for a kept body ride the P2P MESH only (the keeper's own packets with `kb`); with the relay on they are dropped (`avt-pos`) — the relay
 //    keeps one record per sender. Bodies are then drawn where the server last heard they lay (`kb-at`), still.
-const KB = { areaR: 1500, areaN: 6, keepR: 2000, sweepMs: 1000, saveMs: 5000 };
+const KB = { areaR: 1500, areaN: 6, keepR: 2000, sweepMs: 1000, saveMs: 5000, areaOld: 0 };   // (areaOld 1 = the old area limit back: the oldest nearby removed at once)
+// ⭐ (2026-12-04, Trello #831 — scratchpad/kickoff_decay.md; the user picked the looks on scratchpad/decay_looks.html) DECAY. Each body's decay `dk` is counted in HOURS ON
+//   ORDINARY GROUND (0 fresh · 5 min the bleeding stops · ~2.5 bloated · 6 bones · 24 bones in the background · 72 crumbles), and grows every sweep at the rate where it lies
+//   (`env`, the keeper's word with `kb-at`: water ×2, dry sand ×¼, snow / ice ×⅒, burning ×180, lava ×1500) × CROWDING × the world's pressure × the test speed.
+//   THE AREA LIMIT IS REPLACED (the user: "we don't want things just disappearing suddenly or gear being lost"): crowding speeds the clock — past `crowdN` bodies within
+//   `KB.areaR` each one more adds `crowdK` to the rate — and past `crowdMax` the oldest skip ahead to the background stage (cheap; gear still on, still lootable). Past
+//   `worldTarget` bodies in the whole world every clock runs a little faster. Nothing is ever destroyed before the bones crumble (`crumbleOn`, part 3 of the build).
+//   Every screen draws the stage from `dk` (`kb-dk` every `tellMs`, with each body's rate so it is carried on between).
+const KBD = { envRate: { '': 1, water: 2, dry: 0.25, cold: 0.1, fire: 180, lava: 1500 }, crowdN: 6, crowdK: 0.5, crowdMax: 20, bgAt: 24, crumbleAt: 72.25, crumbleOn: 0, worldTarget: 300, speed: 1, tellMs: 10000 };
 db.exec("CREATE TABLE IF NOT EXISTS kept_bodies (id TEXT PRIMARY KEY, room TEXT NOT NULL, x REAL NOT NULL, y REAL NOT NULL, born INTEGER NOT NULL, info TEXT NOT NULL DEFAULT '{}')");
 const _kbUp = db.prepare('INSERT INTO kept_bodies (id, room, x, y, born, info) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET x = excluded.x, y = excluded.y, info = excluded.info');
 const _kbDel = db.prepare('DELETE FROM kept_bodies WHERE id = ?');
 const keptBodies = new Map();   // id → { id, room, x, y, born, name, fill, sz, fn, keeper, dirty, savedAt }
 try { for (const r of db.prepare('SELECT id, room, x, y, born, info FROM kept_bodies').all()) { let i = {}; try { i = JSON.parse(r.info) || {}; } catch (e) {}
-  keptBodies.set(r.id, { id: r.id, room: r.room, x: +r.x, y: +r.y, born: +r.born, name: String(i.name || ''), fill: i.fill || null, sz: +i.sz || 0, fn: i.fn | 0, dr: i.dr ? 1 : 0, q: Array.isArray(i.q) && i.q.length === 4 ? i.q : null, lf: i.lf != null ? (i.lf ? 1 : 0) : null, keeper: null }); }
+  keptBodies.set(r.id, { id: r.id, room: r.room, x: +r.x, y: +r.y, born: +r.born, name: String(i.name || ''), fill: i.fill || null, sz: +i.sz || 0, fn: i.fn | 0, dr: i.dr ? 1 : 0, q: Array.isArray(i.q) && i.q.length === 4 ? i.q : null, lf: i.lf != null ? (i.lf ? 1 : 0) : null, dk: +i.dk > 0 ? +i.dk : 0, env: typeof i.env === 'string' ? i.env : '', keeper: null }); }
   if (keptBodies.size) console.log('[kb] ' + keptBodies.size + ' kept bodies loaded'); } catch (e) { console.warn('[kb] load failed:', e.message); }
 function kbIs(id) { return typeof id === 'string' && id.startsWith('kb') && /^kb[a-z0-9]{4,24}$/.test(id); }
 function kbKey(id) { return 'd:kb:' + id; }
-function kbWire(K) { return { id: K.id, x: Math.round(K.x), y: Math.round(K.y), k: K.keeper || null, name: K.name, fill: K.fill, sz: K.sz || undefined, fn: K.fn || undefined, dr: K.dr || undefined, q: K.q || undefined, lf: K.lf != null ? K.lf : undefined, born: K.born, w: wornWire(kbKey(K.id)) }; }   // (dr: it drowned — its look, client 16zs/16zx)
-function kbSave(K) { K.dirty = false; K.savedAt = Date.now(); try { _kbUp.run(K.id, K.room, K.x, K.y, K.born, JSON.stringify({ name: K.name, fill: K.fill, sz: K.sz, fn: K.fn, dr: K.dr || 0, q: K.q || null, lf: K.lf != null ? K.lf : null })); } catch (e) { console.warn('[kb] save failed:', e.message); } }
+function kbWire(K) { return { id: K.id, x: Math.round(K.x), y: Math.round(K.y), k: K.keeper || null, name: K.name, fill: K.fill, sz: K.sz || undefined, fn: K.fn || undefined, dr: K.dr || undefined, q: K.q || undefined, lf: K.lf != null ? K.lf : undefined, born: K.born, dk: +(K.dk || 0).toFixed(4), dkr: +(K.rate || 0).toFixed(4), w: wornWire(kbKey(K.id)) }; }   // (dr: it drowned — its look, client 16zs/16zx)
+function kbSave(K) { K.dirty = false; K.savedAt = Date.now(); try { _kbUp.run(K.id, K.room, K.x, K.y, K.born, JSON.stringify({ name: K.name, fill: K.fill, sz: K.sz, fn: K.fn, dr: K.dr || 0, q: K.q || null, lf: K.lf != null ? K.lf : null, dk: +(K.dk || 0).toFixed(4), env: K.env || '' })); } catch (e) { console.warn('[kb] save failed:', e.message); } }
 // ← avt-died / magic-died, with the id the dying game made. `withStore`: the world has an economy and they are not in admin mode — their things go onto it.
 function kbMake(socket, room, id, p, withStore) {
   if (!room || !kbIs(id) || keptBodies.has(id)) return null;
@@ -23897,12 +23905,12 @@ function kbMake(socket, room, id, p, withStore) {
   if (!isFinite(x) || !isFinite(y)) return null;
   let fill = p.fill && typeof p.fill === 'object' && !Array.isArray(p.fill) ? p.fill : null;
   if (fill) { try { if (JSON.stringify(fill).length > 8000) fill = null; } catch (e) { fill = null; } }   // (its look: a painted face may be too big to keep — then the plain one)
-  const K = { id, room, x, y, born: now, name: String(p.name || '').slice(0, 40), fill, sz: Math.max(0, Math.min(400, +p.sz || 0)), fn: Math.max(0, Math.min(16, p.fn | 0)), dr: p.dr ? 1 : 0, keeper: socket.id };
+  const K = { id, room, x, y, born: now, name: String(p.name || '').slice(0, 40), fill, sz: Math.max(0, Math.min(400, +p.sz || 0)), fn: Math.max(0, Math.min(16, p.fn | 0)), dr: p.dr ? 1 : 0, dk: 0, env: '', keeper: socket.id };
   keptBodies.set(id, K);
   if (withStore && invGatedRoom(room)) kbTakeIn(room, socket, K);
   kbSave(K);
   io.to(room).emit('kb-add', Object.assign(kbWire(K), { from: socket.id }));
-  kbAreaLimit(K);
+  if (KB.areaOld) kbAreaLimit(K);
   return K;
 }
 // the dying player's things onto their body: the hands' things drop as themselves (as now); the rest — worn and carried — into its store
@@ -23954,8 +23962,31 @@ function kbSweep() {
     if (cur !== K.keeper) { K.keeper = cur; io.to(K.room).emit('kb-keep', { id: K.id, k: cur, x: Math.round(K.x), y: Math.round(K.y) }); }
     if (K.dirty && now - (K.savedAt || 0) > KB.saveMs) kbSave(K);
   }
+  kbDecayStep(now);
 }
 setInterval(kbSweep, KB.sweepMs);
+// ⭐ DECAY, each sweep: every body's rate (where it lies × crowding × the world's pressure × the test speed) and its decay carried on; the crowded past `crowdMax` skip
+//   to the background; every `tellMs` (or at once after a test change) each world is told
+let kbDecayAt = 0, kbTellAt = 0, kbTellNow = false;
+function kbDecayStep(now) {
+  const dt = kbDecayAt ? Math.min(60000, now - kbDecayAt) : 0; kbDecayAt = now;
+  const byRoom = new Map(); for (const K of keptBodies.values()) { let L = byRoom.get(K.room); if (!L) byRoom.set(K.room, L = []); L.push(K); }
+  const total = keptBodies.size, world = total > KBD.worldTarget ? 1 + 2 * (total / KBD.worldTarget - 1) : 1;
+  for (const L of byRoom.values()) for (const K of L) {
+    const near = L.filter(Q => Math.abs(Q.x - K.x) <= KB.areaR && Math.abs(Q.y - K.y) <= KB.areaR && Math.hypot(Q.x - K.x, Q.y - K.y) <= KB.areaR);
+    K.crowd = near.length;
+    const env = KBD.envRate[K.env || ''] != null ? KBD.envRate[K.env || ''] : 1;
+    K.rate = env * (1 + KBD.crowdK * Math.max(0, near.length - KBD.crowdN)) * world * KBD.speed;
+    if (near.length > KBD.crowdMax) { near.sort((a, b) => a.born - b.born); for (let i = 0, n = near.length - KBD.crowdMax; i < near.length && n > 0; i++) if ((near[i].dk || 0) < KBD.bgAt) { near[i].dk = KBD.bgAt; near[i].dirty = true; n--; kbTellNow = true; } }
+  }
+  for (const K of keptBodies.values()) {
+    if (dt > 0) K.dk = (K.dk || 0) + dt / 3600000 * (K.rate || 0);
+    if (Math.abs((K.dk || 0) - (K.dkSaved || 0)) > 0.05) { K.dkSaved = K.dk; K.dirty = true; }
+    if (KBD.crumbleOn && K.dk >= KBD.crumbleAt) kbRemove(K, 'crumbled');
+  }
+  if (kbTellNow || now - kbTellAt > KBD.tellMs) { kbTellNow = false; kbTellAt = now;
+    for (const [room, L] of byRoom) io.to(room).emit('kb-dk', { L: L.map(K => [K.id, +(K.dk || 0).toFixed(4), +(K.rate || 0).toFixed(4), K.env || '']), sp: KBD.speed }); }
+}
 function lastBodyPos(room, sid) {
   const m = roomWhere[room];
   const r = m && m.get(sid);
@@ -28833,7 +28864,17 @@ io.on('connection', (socket) => {
     // (client 16zs pass 15) how it lies (a turn, 4 numbers) and which way it faces — kept for the next load
     if (Array.isArray(p.q) && p.q.length === 4 && p.q.every(v => isFinite(+v) && Math.abs(+v) <= 1.01)) K.q = p.q.map(v => Math.round(+v * 1000) / 1000);
     if (p.lf != null) K.lf = p.lf ? 1 : 0;
+    if (typeof p.env === 'string' && KBD.envRate[p.env] != null && p.env !== (K.env || '')) { K.env = p.env; kbTellNow = true; }   // (decay: what it lies in)
     socket.to(K.room).emit('kb-at', { id: K.id, x: Math.round(x), y: Math.round(y) });
+  });
+  // (decay) TESTING, admin mode only: the clock's speed for every world (`sp`: 1 = real time; 360 = 6 h in a minute) and/or every body in this world set to `dk` hours
+  socket.on('kb-decay', (p) => {
+    if (!p || !currentAvatarRoom) return;
+    if (!adminSockets.has(socket.id)) { socket.emit('kb-decay-st', { sp: KBD.speed, no: 'admin' }); return; }
+    if (isFinite(+p.sp) && +p.sp > 0) KBD.speed = Math.max(0.01, Math.min(100000, +p.sp));
+    if (isFinite(+p.dk) && +p.dk >= 0) for (const K of keptBodies.values()) if (K.room === currentAvatarRoom) { K.dk = Math.min(200, +p.dk); K.dirty = true; }
+    kbTellNow = true; kbDecayStep(Date.now());
+    socket.emit('kb-decay-st', { sp: KBD.speed });
   });
   socket.on('body-loot-open', (p) => {
     if (!p) return; const why = bodyLootCheck(socket, currentAvatarRoom, p.target, +p.x, +p.y);
