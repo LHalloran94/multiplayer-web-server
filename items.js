@@ -272,6 +272,7 @@ const glovesOf = (f, st) => RC(SVG.irongauntlets, { '#b8c0cc': f, '#5b6472': st,
 SVG.leathergloves = glovesOf('#6b4528', '#3f2817'); SVG.woolgloves = glovesOf('#ddd4c2', '#9c9282'); SVG.steelgauntlets = glovesOf('#dfe5ee', '#8a6a2a');
 SVG.leatherboots = RC(SVG.ironboots, { '#b8c0cc': '#70482a', '#5b6472': '#43291a' });
 SVG.furboots = RC(SVG.ironboots, { '#b8c0cc': '#7a5638', '#5b6472': '#4f3824' }).replace('</svg>', '<rect x="6" y="2.4" width="8.4" height="3.6" rx="1.6" fill="#d8d0bf" stroke="#9c9282" stroke-width=".6"/></svg>');
+SVG.crampons = RC(SVG.leatherboots, {}).replace('</svg>', '<path d="M4.2 20.6h16.4" stroke="#8d96a3" stroke-width="1.1"/><path d="M5.4 20.8l-.5 2.4M8.6 20.8l-.4 2.4M12 20.8v2.4M15.4 20.8l.4 2.4M18.6 20.8l.5 2.4" stroke="#c9d0da" stroke-width="1" stroke-linecap="round"/><path d="M20.4 19.4l2.6.6M20.4 20.6l2.6.2" stroke="#c9d0da" stroke-width=".9" stroke-linecap="round"/><path d="M7 15.2h6.4" stroke="#b23a2e" stroke-width="1.1"/></svg>');   // (CLIMBING round 10) leather boots, a steel frame of spikes under the sole, two front points, a red strap
 SVG.slippers = RC(SVG.leathershoes, { '#6b4528': '#a3302f', '#3f2817': '#641d1d', '#2c2119': '#d6ab45' });
 SVG.steelboots = RC(SVG.ironboots, { '#b8c0cc': '#dfe5ee', '#5b6472': '#8a6a2a' });
 SVG.shortmantle = SV('<path d="M5 6.6C7 4.2 9.4 3.4 12 3.4s5 .8 7 3.2l1.4 7.4c-2.6 1.4-5.4 2-8.4 2s-5.8-.6-8.4-2z" fill="#8a2a2a" stroke="#4a1414" stroke-width=".8"/><path d="M8 4.4c1 1.2 2.4 1.8 4 1.8s3-.6 4-1.8" fill="none" stroke="#d4a537" stroke-width="1.2"/>');
@@ -304,6 +305,9 @@ Object.assign(ITEMS, {
   steel_gauntlets: W_('hands', 'plate', 2, 1, 'Steel gauntlets', SVG.steelgauntlets, 90),
   leather_boots: W_('feet', 'leather', 1.5, 0, 'Leather boots', SVG.leatherboots, 25), fur_boots: W_('feet', 'padded', 1.5, 0, 'Fur boots', SVG.furboots, 30),
   slippers: W_('feet', 'linen', 0.3, 0, 'Slippers', SVG.slippers, 10), steel_boots: W_('feet', 'plate', 3, 1, 'Steel boots', SVG.steelboots, 90),
+  // (2026-12-06, CLIMBING round 10 — kickoff_climbing.md §1, the user: crampons are their own footwear in the feet slot) leather boots with a steel frame of spikes and
+  //   two front points: on the climbing axes Shift kicks them into the face (client 16zza), and you do not slide on ice. `spikes`: what the client reads.
+  crampons: W_('feet', 'leather', 2, 0, 'Crampons', SVG.crampons, 25, { spikes: 1 }),
   green_cape: W_('back', 'linen', 1, 0, 'Green cape', capeOf('green'), 40), blue_cape: W_('back', 'linen', 1, 0, 'Blue cape', capeOf('blue'), 40),
   black_cape: W_('back', 'linen', 1, 0, 'Black cape', capeOf('black'), 40), white_cape: W_('back', 'linen', 1, 0, 'White cape', capeOf('white'), 40),
   short_mantle: W_('back', 'linen', 0.6, 0, 'Short mantle', SVG.shortmantle, 30), fur_cloak: W_('back', 'padded', 2.5, 0, 'Fur cloak', SVG.furcloak, 70),
@@ -351,7 +355,7 @@ const isItem = (id) => typeof id === 'string' && Object.prototype.hasOwnProperty
 function itemDefsWire() {
   return Object.keys(ITEMS).map(id => [id, { name: ITEMS[id].name, kind: ITEMS[id].kind, tier: ITEMS[id].tier | 0, svg: ITEMS[id].svg,
     make: ITEMS[id].make || null, obj: ITEMS[id].obj || null, pair: ITEMS[id].pair || null, stack: ITEMS[id].stack ? 1 : 0, slot: ITEMS[id].slot || null, mat: ITEMS[id].mat || null, wt: ITEMS[id].wt || 0,
-    bars: ITEMS[id].bars || null, eyes: ITEMS[id].eyes || null, prot: ITEMS[id].prot || null, deco: ITEMS[id].deco ? 1 : 0 }]);
+    bars: ITEMS[id].bars || null, eyes: ITEMS[id].eyes || null, prot: ITEMS[id].prot || null, deco: ITEMS[id].deco ? 1 : 0, spikes: ITEMS[id].spikes ? 1 : 0 }]);
 }
 // (worn gear, 2026-11-13 — client 16zi) `mat`: what a piece is made of ('plate' | 'mail' | 'leather' | 'padded' | 'linen' | 'glass' — what it stops is the client's dials,
 //   Avatar › 'Worn gear: what it does'); `wt`: its weight (only what you WEAR counts: the full iron set ≈ 19)
