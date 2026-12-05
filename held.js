@@ -287,6 +287,9 @@
   // ⭐ (magic 7a, 2026-11-20) THE ICE SHARD the Frost spell makes (spells.js `iceshard`): flown, stuck and wounding as an arrow — but never an item (no pouch, no hand) and it MELTS
   //   (the server takes it away after the spell's `secs`). A round point that punctures. Its model is 16r's `iceshard`.
   LOOKS.iceshard = Object.assign(arrowE('is', 1, 1, 1, [2.4, 1]), { w: Math.round(ARROW_W * 0.62), content: '❄', mat: 'glass', shard: true, hurtFrom: 0.7 });
+  // ⭐ (2026-12-06, CLIMBING — pitons + rope + harness, part 1) A PITON hammered into the rock (client 16zza `climbHamStep`): never flown, never in a hand — put straight
+  //   into the rock beside you and stuck there (`sticks`, `obj-stick`), its point (+x) in, its eye out. Its model is 16r's `piton`. `piton`: E takes it out, not into a hand.
+  LOOKS.piton = Object.assign(arrowE('pt', 1, 1, 0, [1, 0]), { w: 12, h: 3, wt: 0.15, content: '⚲', mat: 'steel', arrow: false, piton: true, hurtFrom: 0.42, pierces: false });
 
   // ⭐ THROWABLES (2026-10-21, plan file §5z54 — the user's pick after polearms; looks agreed over two rounds, `scratchpad/look/items/throwables/`).
   //    A STACK in the pouch (server/items.js `stack`) with ONE in your main hand as the real object: throwing it spends it, and the next one comes

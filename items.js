@@ -176,6 +176,11 @@ ITEMS.cold_chisel = { name: 'Cold chisel & club hammer', kind: 'tool', tier: 0, 
 // ⭐ CLIMBING round 1 (2026-12-05): CLIMBING AXES — one item in both hands, as the chisel pairs (`obj` the main hand's axe, `pair` the other's)
 SVG.climbaxes = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M5.2 21 C6.4 16 8.6 11.4 11.6 7.2" stroke="#2f3238" stroke-width="2" stroke-linecap="round" fill="none"/><path d="M11.6 7.2 L13.8 4.8 C15.8 6.4 17 8.6 17.6 11.4 C16 9.4 14.4 8.4 12.8 8.2z" fill="#8a9099" stroke="#3a3d44" stroke-width=".6"/><path d="M11 6.6 L9.2 4.4 L10.6 3.4 L12.2 5.6z" fill="#7e838c" stroke="#3a3d44" stroke-width=".5"/><path d="M18.8 21 C17.6 16 15.4 11.4 12.4 7.2" stroke="#c14a2e" stroke-width="2" stroke-linecap="round" fill="none" opacity=".85"/></svg>';
 ITEMS.climbing_axes = { name: 'Climbing axes', kind: 'tool', tier: 0, svg: SVG.climbaxes, obj: HELD.objOf('climbaxe'), pair: HELD.objOf('climbaxe'), make: { mats: [], prima: 30 } };
+// ⭐ CLIMBING — pitons + rope + harness, part 1 (2026-12-06, kickoff_climbing.md §1): PITONS — a stack in the inventory; on the climbing axes E hammers one into the
+//   rock (or ice: one item for both, the user) beside your waist (client 16zza). In the rock it is a real object (server/held.js `piton`) stuck there for everyone, kept on a
+//   reload (`obj-stick`); E takes it back out into the inventory of whoever does it (`obj-pocket`). Never in a hand. `piton`: what the client and the spawn read.
+SVG.pitons = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M8.6 9.6 L20.8 4.2 L21.4 5.6 L9.6 12.6z" fill="#b8c0cc" stroke="#5b6472" stroke-width=".7"/><circle cx="6.6" cy="12" r="3.2" fill="none" stroke="#8d96a3" stroke-width="1.6"/><path d="M6.2 15.6 L16.8 12.4 L17.2 13.8 L7 18.2z" fill="#b8c0cc" stroke="#5b6472" stroke-width=".7"/><circle cx="4.6" cy="18.4" r="2.6" fill="none" stroke="#8d96a3" stroke-width="1.4"/></svg>';
+ITEMS.pitons = { name: 'Pitons', kind: 'tool', tier: 0, svg: SVG.pitons, stack: true, piton: 1, make: { mats: [], prima: 3 } };
 ITEMS.wood_chisel ={ name: 'Wood chisel & mallet', kind: 'tool', tier: 0, svg: SVG.woodchisel, obj: HELD.objOf('mallet'), pair: HELD.objOf('woodchisel'), make: { mats: [], prima: 22 } };
 // ⭐ TOOLS, PIECE 4 (2026-10-25): the SPADE and the SMALL SPADE (server/held.js `spade`)
 SVG.spade = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M5.2 4.2 L7.6 6.6" stroke="#b08452" stroke-width="2.2" stroke-linecap="round"/><path d="M3.6 6.2 L6.2 3.6" stroke="#b08452" stroke-width="1.8" stroke-linecap="round"/><path d="M6.8 5.8 L15.2 14.2" stroke="#b08452" stroke-width="1.9" stroke-linecap="round"/><path d="M13.6 14.4 L16.4 11.6 L21.2 16.4 C21.4 18.6 20.8 20.4 20.6 20.6 C20.4 20.8 18.6 21.4 16.4 21.2z" fill="#5c626e" stroke="#2c3038" stroke-width=".7"/></svg>';
@@ -214,7 +219,9 @@ ITEMS.glass_bottle = { name: 'Glass bottle', kind: 'throwable', tier: 0, svg: SV
 // (2026-11-15, kickoff_gear_function.md step 3) a SIXTH slot, the EYES: glasses, sunglasses, a monocle, goggles — in the list after the head (the strip's order).
 // (2026-11-15, the user: "we should probably just separate the hat slot from the head, so that players can wear hats with head stuff if appropriate") a SEVENTH slot,
 //   the HAT: hats and the circlet sit OVER what the head slot holds (a coif, a hood, a cap) and are drawn to fit it (16zf `wornHatFit`); the closed helmets bar it.
-const WORN_SLOTS = ['hat', 'head', 'eyes', 'body', 'hands', 'feet', 'back'];   // (the user: the hat slot above the head)
+// (2026-12-06, CLIMBING — pitons + rope + harness, part 1, kickoff_climbing.md §1) an EIGHTH slot, the WAIST: belts and harnesses, worn OVER whatever the body slot holds
+//   (16zf draws it outside any top or armour). In the strip after the body.
+const WORN_SLOTS = ['hat', 'head', 'eyes', 'body', 'waist', 'hands', 'feet', 'back'];   // (the user: the hat slot above the head)
 const MET = 'fill="#b8c0cc" stroke="#5b6472" stroke-width=".8"';
 SVG.ironhelmet = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 16c0-5.6 3.6-10 8-10s8 4.4 8 10v3H4z" ' + MET + '/><rect x="6" y="12.6" width="12" height="1.8" rx=".5" fill="#2a2e36"/><path d="M12 6.2v5.6M12 15v4" stroke="#8f98a5" stroke-width=".8"/></svg>';
 SVG.ironbreastplate = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M6 4h3c.6 1.6 1.7 2.4 3 2.4S14.4 5.6 15 4h3l2.4 4-2.4 2v8c-1.8 1.6-3.8 2.4-6 2.4S7.8 19.6 6 18v-8L3.6 8z" ' + MET + '/><path d="M12 7.2v12.6" stroke="#8f98a5" stroke-width=".8"/></svg>';
@@ -277,6 +284,8 @@ SVG.slippers = RC(SVG.leathershoes, { '#6b4528': '#a3302f', '#3f2817': '#641d1d'
 SVG.steelboots = RC(SVG.ironboots, { '#b8c0cc': '#dfe5ee', '#5b6472': '#8a6a2a' });
 SVG.shortmantle = SV('<path d="M5 6.6C7 4.2 9.4 3.4 12 3.4s5 .8 7 3.2l1.4 7.4c-2.6 1.4-5.4 2-8.4 2s-5.8-.6-8.4-2z" fill="#8a2a2a" stroke="#4a1414" stroke-width=".8"/><path d="M8 4.4c1 1.2 2.4 1.8 4 1.8s3-.6 4-1.8" fill="none" stroke="#d4a537" stroke-width="1.2"/>');
 SVG.furcloak = RC(SVG.clothcape, { '#8a2a2a': '#4f3824', '#4a1414': '#2e2015', '#6e1f1f': '#3c2a1b', '#d4a537': '#d8d0bf' }).replace('stroke-width="1.3"', 'stroke-width="2.6"');
+SVG.leatherbelt = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M2 10.4h20v3.6H2z" fill="#6b4528" stroke="#3f2817" stroke-width=".8"/><rect x="9.4" y="9.2" width="5.2" height="6" rx=".8" fill="none" stroke="#d6ab45" stroke-width="1.4"/><path d="M12 12.2h4.6" stroke="#d6ab45" stroke-width="1.1"/><circle cx="18.6" cy="12.2" r=".6" fill="#3f2817"/><circle cx="20.4" cy="12.2" r=".6" fill="#3f2817"/></svg>';
+SVG.harness = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6.4h18v3.4H3z" fill="#c4502a" stroke="#7a2c14" stroke-width=".8"/><path d="M12 9.8v4.4" stroke="#c4502a" stroke-width="2.2"/><ellipse cx="7.6" cy="17.2" rx="4" ry="2.8" fill="none" stroke="#c4502a" stroke-width="2"/><ellipse cx="16.4" cy="17.2" rx="4" ry="2.8" fill="none" stroke="#c4502a" stroke-width="2"/><rect x="10.4" y="6" width="3.2" height="4.2" rx=".6" fill="#b8c0cc" stroke="#5b6472" stroke-width=".6"/><path d="M4.4 9.8c-.6 1.6-.2 2.8.8 3.4M19.6 9.8c.6 1.6.2 2.8-.8 3.4" fill="none" stroke="#c9d0da" stroke-width="1"/></svg>';
 // (2026-11-15 round 2, the user's picks: H1 the rounded hood, M1 the mail coif with a steel edge) — head slot; a hat goes over either
 const hoodOf = (c) => SV('<path d="M4.4 19.6C3.6 11.2 7 4.2 12 4.2s8.4 7 7.6 15.4c-1.6-1-2.6-1.4-3.4-1.4.4-1.2.6-2.4.6-3.8 0-3-2-5.2-4.8-5.2s-4.8 2.2-4.8 5.2c0 1.4.2 2.6.6 3.8-.8 0-1.8.4-3.4 1.4z" fill="' + DYE[c][0] + '" stroke="' + DYE[c][1] + '" stroke-width=".9"/><path d="M7.6 18.2c-.6-1.2-.8-2.6-.8-4 0-3.2 2.2-5.6 5.2-5.6s5.2 2.4 5.2 5.6c0 1.4-.2 2.8-.8 4" fill="none" stroke="' + DYE[c][1] + '" stroke-width="1.4"/>');
 SVG.mailcoif = SV('<path d="M4.4 19.6C3.6 11.2 7 4.2 12 4.2s8.4 7 7.6 15.4H16c.6-1.4.8-2.8.8-4.4 0-3-2-5.4-4.8-5.4s-4.8 2.4-4.8 5.4c0 1.6.2 3 .8 4.4z" fill="#959ba6" stroke="#4d525a" stroke-width=".8"/>' + [[8, 7.4], [12, 6.4], [16, 7.4], [6.4, 11], [17.6, 11], [5.8, 15], [18.2, 15]].map(([x, y]) => '<circle cx="' + x + '" cy="' + y + '" r=".8" fill="none" stroke="#d2d7de" stroke-width=".45"/>').join('') + '<path d="M7.2 19.4c-.6-1.4-.8-2.8-.8-4.2 0-3.2 2.4-5.6 5.6-5.6s5.6 2.4 5.6 5.6c0 1.4-.2 2.8-.8 4.2" fill="none" stroke="#3e434b" stroke-width="1.1"/>');
@@ -308,6 +317,10 @@ Object.assign(ITEMS, {
   // (2026-12-06, CLIMBING round 10 — kickoff_climbing.md §1, the user: crampons are their own footwear in the feet slot) leather boots with a steel frame of spikes and
   //   two front points: on the climbing axes Shift kicks them into the face (client 16zza), and you do not slide on ice. `spikes`: what the client reads.
   crampons: W_('feet', 'leather', 2, 0, 'Crampons', SVG.crampons, 25, { spikes: 1 }),
+  // (2026-12-06, CLIMBING — pitons + rope + harness, part 1) the WAIST slot: a plain leather belt (looks only, the user: 'just to see what it looks like') and the
+  //   CLIMBING HARNESS (webbing round the waist and both legs; part 2 ties your rope into it). `harness`: what the client reads.
+  leather_belt: W_('waist', 'leather', 0.3, 0, 'Leather belt', SVG.leatherbelt, 10),
+  climbing_harness: W_('waist', 'linen', 0.6, 0, 'Climbing harness', SVG.harness, 35, { harness: 1 }),
   green_cape: W_('back', 'linen', 1, 0, 'Green cape', capeOf('green'), 40), blue_cape: W_('back', 'linen', 1, 0, 'Blue cape', capeOf('blue'), 40),
   black_cape: W_('back', 'linen', 1, 0, 'Black cape', capeOf('black'), 40), white_cape: W_('back', 'linen', 1, 0, 'White cape', capeOf('white'), 40),
   short_mantle: W_('back', 'linen', 0.6, 0, 'Short mantle', SVG.shortmantle, 30), fur_cloak: W_('back', 'padded', 2.5, 0, 'Fur cloak', SVG.furcloak, 70),
@@ -355,7 +368,7 @@ const isItem = (id) => typeof id === 'string' && Object.prototype.hasOwnProperty
 function itemDefsWire() {
   return Object.keys(ITEMS).map(id => [id, { name: ITEMS[id].name, kind: ITEMS[id].kind, tier: ITEMS[id].tier | 0, svg: ITEMS[id].svg,
     make: ITEMS[id].make || null, obj: ITEMS[id].obj || null, pair: ITEMS[id].pair || null, stack: ITEMS[id].stack ? 1 : 0, slot: ITEMS[id].slot || null, mat: ITEMS[id].mat || null, wt: ITEMS[id].wt || 0,
-    bars: ITEMS[id].bars || null, eyes: ITEMS[id].eyes || null, prot: ITEMS[id].prot || null, deco: ITEMS[id].deco ? 1 : 0, spikes: ITEMS[id].spikes ? 1 : 0 }]);
+    bars: ITEMS[id].bars || null, eyes: ITEMS[id].eyes || null, prot: ITEMS[id].prot || null, deco: ITEMS[id].deco ? 1 : 0, spikes: ITEMS[id].spikes ? 1 : 0, harness: ITEMS[id].harness ? 1 : 0, piton: ITEMS[id].piton ? 1 : 0 }]);
 }
 // (worn gear, 2026-11-13 — client 16zi) `mat`: what a piece is made of ('plate' | 'mail' | 'leather' | 'padded' | 'linen' | 'glass' — what it stops is the client's dials,
 //   Avatar › 'Worn gear: what it does'); `wt`: its weight (only what you WEAR counts: the full iron set ≈ 19)
