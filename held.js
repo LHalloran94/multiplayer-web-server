@@ -450,6 +450,10 @@
     // (piece 2) …its BACK is a hammer poll: the wheel turns it round (`back`), and then it strikes as a small hammer (`dig.back`)
     handpick: tool(24, 3, 0.8, 0.14, 0.82, 'hp', { hitHalf: 8.6, right: 'pry', back: true, dig: { kind: 'pick', deep: 1.25, face: 2, behind: 1, row: 2, pryMs: 320, pull: 6,
       back: { kind: 'hammer', dmg: 0.22, v: [[0, 0], [1, 0]], h: [[0, 0], [0, 1]] } } }),
+    // ⭐ (2026-12-05, CLIMBING round 1 — scratchpad/kickoff_climbing.md) THE CLIMBING AXE: one in each hand (the item `climbing_axes` is a pair). A short
+    //   curved shaft, a drooping pick (+y — what goes into the rock), a small adze behind, a spike at the foot. `climb` = it plants into rock where you point
+    //   and holds you (client 16zza). No `dig`: it digs nothing; swung away from rock it is a light piercing weapon.
+    climbaxe: tool(22, 3, 0.6, 0.12, 0.8, 'ic', { hitHalf: 7.5, right: 'stab', climb: { tipIn: 3 } }),
   });
   // ⭐ TOOLS, PIECE 2 (2026-10-25, the tools plan §4c, §13): THE SLEDGEHAMMER (two hands) and THE CLUB HAMMER (one hand) — blunt. `dig` kind 'hammer'
   //   (client 16z `toolHammer`): its swing stops where it meets the ground (no going in) and every blow DAMAGES A PATCH of cells — the user: "the
