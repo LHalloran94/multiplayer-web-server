@@ -23889,7 +23889,7 @@ const _kbUp = db.prepare('INSERT INTO kept_bodies (id, room, x, y, born, info) V
 const _kbDel = db.prepare('DELETE FROM kept_bodies WHERE id = ?');
 const keptBodies = new Map();   // id → { id, room, x, y, born, name, fill, sz, fn, keeper, dirty, savedAt }
 try { for (const r of db.prepare('SELECT id, room, x, y, born, info FROM kept_bodies').all()) { let i = {}; try { i = JSON.parse(r.info) || {}; } catch (e) {}
-  keptBodies.set(r.id, { id: r.id, room: r.room, x: +r.x, y: +r.y, born: +r.born, name: String(i.name || ''), fill: i.fill || null, sz: +i.sz || 0, fn: i.fn | 0, dr: i.dr ? 1 : 0, bn: kbBnOf(i.bn), q: Array.isArray(i.q) && i.q.length === 4 ? i.q : null, lf: i.lf != null ? (i.lf ? 1 : 0) : null, dk: kbDkMigrate(+i.dk > 0 ? +i.dk : 0, i.cv), cv: 2, env: typeof i.env === 'string' ? i.env : '', ex: kbExOf(i.ex), keeper: null, dirty: i.cv !== 2 && +i.dk > 24 }); }
+  keptBodies.set(r.id, { id: r.id, room: r.room, x: +r.x, y: +r.y, born: +r.born, name: String(i.name || ''), fill: i.fill || null, sz: +i.sz || 0, fn: i.fn | 0, dr: i.dr ? 1 : 0, bn: kbBnOf(i.bn), bk: kbBkOf(i.bk), q: Array.isArray(i.q) && i.q.length === 4 ? i.q : null, lf: i.lf != null ? (i.lf ? 1 : 0) : null, dk: kbDkMigrate(+i.dk > 0 ? +i.dk : 0, i.cv), cv: 2, env: typeof i.env === 'string' ? i.env : '', ex: kbExOf(i.ex), keeper: null, dirty: i.cv !== 2 && +i.dk > 24 }); }
   if (keptBodies.size) console.log('[kb] ' + keptBodies.size + ' kept bodies loaded'); } catch (e) { console.warn('[kb] load failed:', e.message); }
 // (2026-12-04, decay part 3) what it has been through: decay hours spent in water, in the dry, in fire (its looks follow these — waxy, leathery, charred — never where it lies NOW)
 // (2026-12-05, decay round 22) the bones in the background crumble from 24 h to 36 h now (was 72 → 72.25 h): a body saved under the old clock and already past 24 h has its
@@ -23900,9 +23900,11 @@ function kbExWire(K) { return (K.ex || [0, 0, 0]).map(v => +(+v).toFixed(3)); }
 function kbIs(id) { return typeof id === 'string' && id.startsWith('kb') && /^kb[a-z0-9]{4,24}$/.test(id); }
 function kbKey(id) { return 'd:kb:' + id; }
 // (corpse decay round 21) the body's bones at its death — the skull's 5 regions, the ribs' 4, each 0…1 (client 16zz: dents, breaks, a caved-in skull opened)
+// (decay round 23) where its bones were broken: up to 8 spots [x, y, z, strength] — the place on the body (its own frame) each blow went in
+function kbBkOf(v) { if (!Array.isArray(v)) return null; const o = []; for (const q of v.slice(0, 8)) if (Array.isArray(q) && q.length === 4 && q.every(x => isFinite(+x))) o.push([0, 1, 2].map(j => Math.round(Math.max(-1.2, Math.min(1.2, +q[j])) * 1000) / 1000).concat(Math.round(Math.max(0, Math.min(1, +q[3])) * 100) / 100)); return o.length ? o : null; }
 function kbBnOf(v) { return Array.isArray(v) && v.length === 9 && v.every(x => isFinite(+x)) ? v.map(x => Math.round(Math.max(0, Math.min(1, +x)) * 100) / 100) : null; }
-function kbWire(K) { return { id: K.id, x: Math.round(K.x), y: Math.round(K.y), k: K.keeper || null, name: K.name, fill: K.fill, sz: K.sz || undefined, fn: K.fn || undefined, dr: K.dr || undefined, bn: K.bn || undefined, q: K.q || undefined, lf: K.lf != null ? K.lf : undefined, born: K.born, dk: +(K.dk || 0).toFixed(4), dkr: +(K.rate || 0).toFixed(4), ex: kbExWire(K), w: wornWire(kbKey(K.id)) }; }   // (dr: it drowned — its look, client 16zs/16zx)
-function kbSave(K) { K.dirty = false; K.savedAt = Date.now(); try { _kbUp.run(K.id, K.room, K.x, K.y, K.born, JSON.stringify({ name: K.name, fill: K.fill, sz: K.sz, fn: K.fn, dr: K.dr || 0, bn: K.bn || null, q: K.q || null, lf: K.lf != null ? K.lf : null, dk: +(K.dk || 0).toFixed(4), env: K.env || '', ex: kbExWire(K), cv: 2 })); } catch (e) { console.warn('[kb] save failed:', e.message); } }
+function kbWire(K) { return { id: K.id, x: Math.round(K.x), y: Math.round(K.y), k: K.keeper || null, name: K.name, fill: K.fill, sz: K.sz || undefined, fn: K.fn || undefined, dr: K.dr || undefined, bn: K.bn || undefined, bk: K.bk || undefined, q: K.q || undefined, lf: K.lf != null ? K.lf : undefined, born: K.born, dk: +(K.dk || 0).toFixed(4), dkr: +(K.rate || 0).toFixed(4), ex: kbExWire(K), w: wornWire(kbKey(K.id)) }; }   // (dr: it drowned — its look, client 16zs/16zx)
+function kbSave(K) { K.dirty = false; K.savedAt = Date.now(); try { _kbUp.run(K.id, K.room, K.x, K.y, K.born, JSON.stringify({ name: K.name, fill: K.fill, sz: K.sz, fn: K.fn, dr: K.dr || 0, bn: K.bn || null, bk: K.bk || null, q: K.q || null, lf: K.lf != null ? K.lf : null, dk: +(K.dk || 0).toFixed(4), env: K.env || '', ex: kbExWire(K), cv: 2 })); } catch (e) { console.warn('[kb] save failed:', e.message); } }
 // ← avt-died / magic-died, with the id the dying game made. `withStore`: the world has an economy and they are not in admin mode — their things go onto it.
 function kbMake(socket, room, id, p, withStore) {
   if (!room || !kbIs(id) || keptBodies.has(id)) return null;
@@ -23913,7 +23915,7 @@ function kbMake(socket, room, id, p, withStore) {
   if (!isFinite(x) || !isFinite(y)) return null;
   let fill = p.fill && typeof p.fill === 'object' && !Array.isArray(p.fill) ? p.fill : null;
   if (fill) { try { if (JSON.stringify(fill).length > 8000) fill = null; } catch (e) { fill = null; } }   // (its look: a painted face may be too big to keep — then the plain one)
-  const K = { id, room, x, y, born: now, name: String(p.name || '').slice(0, 40), fill, sz: Math.max(0, Math.min(400, +p.sz || 0)), fn: Math.max(0, Math.min(16, p.fn | 0)), dr: p.dr ? 1 : 0, bn: kbBnOf(p.bn), dk: 0, env: '', ex: [0, 0, Math.max(0, Math.min(8, +p.bx || 0))], keeper: socket.id };   // (bx, 2026-12-04: burned to death — it starts charred)
+  const K = { id, room, x, y, born: now, name: String(p.name || '').slice(0, 40), fill, sz: Math.max(0, Math.min(400, +p.sz || 0)), fn: Math.max(0, Math.min(16, p.fn | 0)), dr: p.dr ? 1 : 0, bn: kbBnOf(p.bn), bk: kbBkOf(p.bk), dk: 0, env: '', ex: [0, 0, Math.max(0, Math.min(8, +p.bx || 0))], keeper: socket.id };   // (bx, 2026-12-04: burned to death — it starts charred)
   keptBodies.set(id, K);
   if (withStore && invGatedRoom(room)) kbTakeIn(room, socket, K);
   kbSave(K);
@@ -28880,8 +28882,8 @@ io.on('connection', (socket) => {
   socket.on('kb-bone', (p) => {
     const K = p && keptBodies.get(p.id); if (!K || K.room !== currentAvatarRoom || K.keeper !== socket.id) return;
     const b = kbBnOf(p.bn); if (!b) return; const o = K.bn || [0, 0, 0, 0, 0, 0, 0, 0, 0];
-    K.bn = o.map((v, i) => Math.max(+v || 0, b[i])); K.dirty = true;
-    io.to(K.room).emit('kb-bone', { id: K.id, bn: K.bn });
+    K.bn = o.map((v, i) => Math.max(+v || 0, b[i])); const bk = kbBkOf(p.bk); if (bk) K.bk = bk; K.dirty = true;   // (round 23: the spots as the keeper has them)
+    io.to(K.room).emit('kb-bone', { id: K.id, bn: K.bn, bk: K.bk || undefined });
   });
   // (decay) TESTING, admin mode only: the clock's speed for every world (`sp`: 1 = real time; 360 = 6 h in a minute) and/or every body in this world set to `dk` hours
   socket.on('kb-decay', (p) => {
