@@ -28889,7 +28889,7 @@ io.on('connection', (socket) => {
   socket.on('kb-decay', (p) => {
     if (!p || !currentAvatarRoom) return;
     if (!adminSockets.has(socket.id)) { socket.emit('kb-decay-st', { sp: KBD.speed, no: 'admin' }); return; }
-    if (isFinite(+p.sp) && +p.sp > 0) KBD.speed = Math.max(0.01, Math.min(100000, +p.sp));
+    if (p.sp != null && isFinite(+p.sp) && +p.sp >= 0) KBD.speed = +p.sp === 0 ? 0 : Math.max(0.01, Math.min(100000, +p.sp));   // (2026-12-05, decay round 31: 0 = the clock paused, for the decay slider)
     if (isFinite(+p.dk) && +p.dk >= 0) for (const K of keptBodies.values()) if (K.room === currentAvatarRoom) { K.dk = Math.min(200, +p.dk); K.dirty = true; }
     if (Array.isArray(p.ex)) for (const K of keptBodies.values()) if (K.room === currentAvatarRoom) { K.ex = kbExOf(p.ex); K.dirty = true; }   // (test: what it has been through)
     kbTellNow = true; kbDecayStep(Date.now());
