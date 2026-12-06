@@ -155,7 +155,7 @@ for (const [id, name, look, c] of [['glowstick_green', 'Glowstick (green)', 'glo
   ITEMS[id] = { name, kind: 'light', tier: 0, svg: glowSvg(c), obj: HELD.objOf(look), stack: true, make: { mats: [], prima: 3 } };
 // ⭐ LIGHTS, PIECE 3 (2026-10-24, plan file §5z96): the LED HEADLAMP (server/held.js `headlamp`) — right puts it on your head.
 SVG.headlamp = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 12.5c0-4 4-6.5 9-6.5s9 2.5 9 6.5" fill="none" stroke="#2a2c32" stroke-width="2.4" stroke-linecap="round"/><rect x="7.5" y="9.5" width="9" height="7" rx="2" fill="#3a3d46"/><circle cx="12" cy="13" r="2.4" fill="#f4f8ff"/><circle cx="12" cy="13" r="3.6" fill="#e8f0ff" opacity=".35"/></svg>';
-ITEMS.headlamp = { name: 'Headlamp', kind: 'light', tier: 0, svg: SVG.headlamp, obj: HELD.objOf('headlamp'), make: { mats: [], prima: 30 } };
+// (2026-12-06, light fixes round 3 — the user: "change the headlamp to just be a hat basically, rather than an item") — a HAT-SLOT piece now (below, with the hats): worn, never held
 ITEMS.lantern = { name: 'Lantern', kind: 'light', tier: 0, svg: SVG.lantern, obj: HELD.objOf('lantern'), make: { mats: [], prima: 25 } };
 // ⭐ TOOLS, PIECE 1 (2026-10-25, the tools plan `scratchpad/kickoff_tools.md` §13): the PICKAXE and the HAND PICK (server/held.js `dig`). Kind 'tool' (the
 //   window's Tools filter). One material each for now (`tier` 0); the tiers come with crafting (the plan's §7).
@@ -306,7 +306,8 @@ Object.assign(ITEMS, {
   leather_cap: W_('head', 'leather', 1, 0, 'Leather cap', SVG.leathercap, 25),
   kettle_hat: W_('hat', 'plate', 3, 0, 'Kettle hat', SVG.kettlehat, 50),
   straw_hat: W_('hat', 'linen', 0.3, 0, 'Straw hat', SVG.strawhat, 10),
-  mining_helmet: W_('hat', 'plate', 2.5, 0, 'Mining helmet', SVG.mininghelmet, 60, { headLight: 1 }),   // (2026-12-06: a lamp at its front, lit while worn)
+  mining_helmet: W_('hat', 'plate', 2.5, 0, 'Mining helmet', SVG.mininghelmet, 60, { headLight: 1 }),
+  headlamp: W_('hat', 'leather', 0.3, 0, 'Headlamp', SVG.headlamp, 30, { headLight: 1 }),   // (2026-12-06 round 3: a hat — its strap round the head, its lamp lit while worn)   // (2026-12-06: a lamp at its front, lit while worn)
   gold_circlet: W_('hat', 'plate', 0.2, 0, 'Gold circlet', SVG.goldcirclet, 120, { deco: 1 }),
   steel_helmet: W_('head', 'plate', 4, 1, 'Steel helmet', SVG.steelhelmet, 110, { bars: ['eyes', 'hat'] }),
   red_wizard_hat: W_('hat', 'linen', 0.5, 0, 'Red wizard hat', hatOf('red'), 30),
