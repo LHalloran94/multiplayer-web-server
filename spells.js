@@ -448,7 +448,8 @@
     //   down, the away key lets go, Space wall-jumps; on a ceiling left / right crawl, down drops; the rule is the shared sim's `climbStep`; eight legs on every screen) · MEND GEAR
     //   (kind 'mendgear': every piece the body has back to full condition at once, char and rust gone, its cuts, dents and cracks knitting shut over `ms` ms — a band of light up
     //   each worn piece on every screen; the wearer's own game sets the condition). Client 16zj §'STEP 15c'.
-    spider: { name: 'Spider climb', school: 'alteration', form: 'self', tier: 1, cd: 20, stance: 'raise', kind: 'boon', pw: 'spider', secs: 20, aim: 'self', reach: 240, learn: 5, fx: '#8a6ab8', plain: { keys: [R, U, R, U, L], rune: [8, 4, 0, 3, 6, 7] } },
+    //   (2026-12-07, Trello #843 — the user: 'it should last longer'; asked, 60 s) secs 20 → 60
+    spider: { name: 'Spider climb', school: 'alteration', form: 'self', tier: 1, cd: 20, stance: 'raise', kind: 'boon', pw: 'spider', secs: 60, aim: 'self', reach: 240, learn: 5, fx: '#8a6ab8', plain: { keys: [R, U, R, U, L], rune: [8, 4, 0, 3, 6, 7] } },
     mendgear: { name: 'Mend gear', school: 'alteration', form: 'touch', tier: 0, cd: 12, stance: 'level', kind: 'mendgear', aim: 'self', reach: 240, learn: 3, ms: 1600, fx: '#f0d890', plain: { keys: [D, R, U, R, D], rune: [3, 7, 5, 1, 2] } },
     shrink: { name: 'Shrink', school: 'decay', form: 'self', tier: 1, cd: 12, stance: 'raise', kind: 'boon', pw: 'mini', secs: 15, learn: 5, aim: 'self', reach: 240, plain: { keys: [D, R, D, L, D], rune: [1, 5, 7, 3, 4] } },
     // ⭐ STEP 13a (2026-11-23, kickoff §'STEP 13') DECAY — POISON. POISONED (a body's own game: `poison` s, `poisonDmg` health every `poisonEvery` s; cure ends it; the others told to draw it).
