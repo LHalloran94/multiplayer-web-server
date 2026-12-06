@@ -23855,7 +23855,9 @@ function bodyLootMove(room, looter, target, p) {
   if (p.k === 'prima') { const n = ledger.realPrima(vk); if (n <= 0) return false; ledger.grantPrima(vk, -n, { real: true }); ledger.grantPrima(mk, n); return true; }
   if (p.k === 'mat') { const id = p.id | 0, n = ledger.countOf(vk, id); if (id <= 0 || n <= 0) return false; const got = ledger.spend(vk, id, n, { real: true }); if (got > 0) ledger.credit(mk, [[id, got]]); return got > 0; }
   if (p.k === 'item') { const id = String(p.id || ''); if (!ITEMS.isItem(id)) return false; let worn = 0; for (const k of Object.keys(W)) if (W[k] === id) worn++;
-    const n = ledger.itemCount(vk, id) - worn; if (n <= 0) return false; const got = ledger.spendItem(vk, id, n); if (got > 0) ledger.creditItems(mk, [[id, got]]); return got > 0; }
+    const n = ledger.itemCount(vk, id) - worn; if (n <= 0) return false; const got = ledger.spendItem(vk, id, n); if (got > 0) ledger.creditItems(mk, [[id, got]]);
+    if (got > 0 && kb) { const K = keptBodies.get(target); if (K && K.blt && K.bli === id && !kbBltOf(K)) io.to(room).emit('kb-blt', { id: target, blt: 0 }); }   // (its belt lantern taken: off the body)
+    return got > 0; }
   if (p.k === 'worn') { const slot = String(p.slot || ''), id = W[slot]; if (!ITEMS.WORN_SLOTS.includes(slot) || !id || ledger.itemCount(vk, id) < 1) return false;
     const got = ledger.spendItem(vk, id, 1); if (got < 1) return false; ledger.setWorn(vk, slot, null); ledger.creditItems(mk, [[id, 1]]);
     if (kb) { io.to(room).emit('kb-worn', { id: target, w: wornWire(vk) }); return true; }   // (a kept body: every screen stops drawing it on the body)
@@ -23889,7 +23891,7 @@ const _kbUp = db.prepare('INSERT INTO kept_bodies (id, room, x, y, born, info) V
 const _kbDel = db.prepare('DELETE FROM kept_bodies WHERE id = ?');
 const keptBodies = new Map();   // id → { id, room, x, y, born, name, fill, sz, fn, keeper, dirty, savedAt }
 try { for (const r of db.prepare('SELECT id, room, x, y, born, info FROM kept_bodies').all()) { let i = {}; try { i = JSON.parse(r.info) || {}; } catch (e) {}
-  keptBodies.set(r.id, { id: r.id, room: r.room, x: +r.x, y: +r.y, born: +r.born, name: String(i.name || ''), fill: i.fill || null, sz: +i.sz || 0, fn: i.fn | 0, dr: i.dr ? 1 : 0, bn: kbBnOf(i.bn), bk: kbBkOf(i.bk), q: Array.isArray(i.q) && i.q.length === 4 ? i.q : null, lf: i.lf != null ? (i.lf ? 1 : 0) : null, dk: kbDkMigrate(+i.dk > 0 ? +i.dk : 0, i.cv), cv: 2, env: typeof i.env === 'string' ? i.env : '', ex: kbExOf(i.ex), keeper: null, dirty: i.cv !== 2 && +i.dk > 24 }); }
+  keptBodies.set(r.id, { id: r.id, room: r.room, x: +r.x, y: +r.y, born: +r.born, blt: (i.blt | 0) & 15, bli: ITEMS.isItem(i.bli) ? i.bli : '', name: String(i.name || ''), fill: i.fill || null, sz: +i.sz || 0, fn: i.fn | 0, dr: i.dr ? 1 : 0, bn: kbBnOf(i.bn), bk: kbBkOf(i.bk), q: Array.isArray(i.q) && i.q.length === 4 ? i.q : null, lf: i.lf != null ? (i.lf ? 1 : 0) : null, dk: kbDkMigrate(+i.dk > 0 ? +i.dk : 0, i.cv), cv: 2, env: typeof i.env === 'string' ? i.env : '', ex: kbExOf(i.ex), keeper: null, dirty: i.cv !== 2 && +i.dk > 24 }); }
   if (keptBodies.size) console.log('[kb] ' + keptBodies.size + ' kept bodies loaded'); } catch (e) { console.warn('[kb] load failed:', e.message); }
 // (2026-12-04, decay part 3) what it has been through: decay hours spent in water, in the dry, in fire (its looks follow these — waxy, leathery, charred — never where it lies NOW)
 // (2026-12-05, decay round 22) the bones in the background crumble from 24 h to 36 h now (was 72 → 72.25 h): a body saved under the old clock and already past 24 h has its
@@ -23903,8 +23905,11 @@ function kbKey(id) { return 'd:kb:' + id; }
 // (decay round 23) where its bones were broken: up to 8 spots [x, y, z, strength] — the place on the body (its own frame) each blow went in
 function kbBkOf(v) { if (!Array.isArray(v)) return null; const o = []; for (const q of v.slice(0, 16)) if (Array.isArray(q) && q.length === 4 && q.every(x => isFinite(+x))) o.push([0, 1, 2].map(j => Math.round(Math.max(-1.2, Math.min(1.2, +q[j])) * 1000) / 1000).concat(Math.round(Math.max(0, Math.min(1.6, +q[3])) * 100) / 100)); return o.length ? o : null; }   // (decay round 24: 16 spots, a spot hit again up to 1.6)
 function kbBnOf(v) { return Array.isArray(v) && v.length === 9 && v.every(x => isFinite(+x)) ? v.map(x => Math.round(Math.max(0, Math.min(1, +x)) * 100) / 100) : null; }
-function kbWire(K) { return { id: K.id, x: Math.round(K.x), y: Math.round(K.y), k: K.keeper || null, name: K.name, fill: K.fill, sz: K.sz || undefined, fn: K.fn || undefined, dr: K.dr || undefined, bn: K.bn || undefined, bk: K.bk || undefined, q: K.q || undefined, lf: K.lf != null ? K.lf : undefined, born: K.born, dk: +(K.dk || 0).toFixed(4), dkr: +(K.rate || 0).toFixed(4), ex: kbExWire(K), w: wornWire(kbKey(K.id)) }; }   // (dr: it drowned — its look, client 16zs/16zx)
-function kbSave(K) { K.dirty = false; K.savedAt = Date.now(); try { _kbUp.run(K.id, K.room, K.x, K.y, K.born, JSON.stringify({ name: K.name, fill: K.fill, sz: K.sz, fn: K.fn, dr: K.dr || 0, bn: K.bn || null, bk: K.bk || null, q: K.q || null, lf: K.lf != null ? K.lf : null, dk: +(K.dk || 0).toFixed(4), env: K.env || '', ex: kbExWire(K), cv: 2 })); } catch (e) { console.warn('[kb] save failed:', e.message); } }
+// (2026-12-07, the user: 'the lantern on the belt should also stay on the body and produce light') a body's BELT LANTERN: its owner's belt at the death (`blt`, the client's
+//   wire bits: 1 there · 2 open · 4 back · 8 left hip; `bli` the item) — shown while the body's own store still holds that item (looted: gone — `kb-blt`)
+function kbBltOf(K) { return K && K.blt && K.bli && ledger.itemCount(kbKey(K.id), K.bli) > 0 ? K.blt & 15 : 0; }
+function kbWire(K) { return { id: K.id, x: Math.round(K.x), y: Math.round(K.y), k: K.keeper || null, name: K.name, fill: K.fill, sz: K.sz || undefined, fn: K.fn || undefined, dr: K.dr || undefined, bn: K.bn || undefined, bk: K.bk || undefined, q: K.q || undefined, lf: K.lf != null ? K.lf : undefined, born: K.born, dk: +(K.dk || 0).toFixed(4), dkr: +(K.rate || 0).toFixed(4), ex: kbExWire(K), w: wornWire(kbKey(K.id)), blt: kbBltOf(K) || undefined }; }   // (dr: it drowned — its look, client 16zs/16zx)
+function kbSave(K) { K.dirty = false; K.savedAt = Date.now(); try { _kbUp.run(K.id, K.room, K.x, K.y, K.born, JSON.stringify({ name: K.name, fill: K.fill, sz: K.sz, fn: K.fn, dr: K.dr || 0, bn: K.bn || null, bk: K.bk || null, q: K.q || null, lf: K.lf != null ? K.lf : null, dk: +(K.dk || 0).toFixed(4), env: K.env || '', ex: kbExWire(K), blt: K.blt || 0, bli: K.bli || '', cv: 2 })); } catch (e) { console.warn('[kb] save failed:', e.message); } }
 // ← avt-died / magic-died, with the id the dying game made. `withStore`: the world has an economy and they are not in admin mode — their things go onto it.
 function kbMake(socket, room, id, p, withStore) {
   if (!room || !kbIs(id) || keptBodies.has(id)) return null;
@@ -23915,7 +23920,7 @@ function kbMake(socket, room, id, p, withStore) {
   if (!isFinite(x) || !isFinite(y)) return null;
   let fill = p.fill && typeof p.fill === 'object' && !Array.isArray(p.fill) ? p.fill : null;
   if (fill) { try { if (JSON.stringify(fill).length > 8000) fill = null; } catch (e) { fill = null; } }   // (its look: a painted face may be too big to keep — then the plain one)
-  const K = { id, room, x, y, born: now, name: String(p.name || '').slice(0, 40), fill, sz: Math.max(0, Math.min(400, +p.sz || 0)), fn: Math.max(0, Math.min(16, p.fn | 0)), dr: p.dr ? 1 : 0, bn: kbBnOf(p.bn), bk: kbBkOf(p.bk), dk: 0, env: '', ex: [0, 0, Math.max(0, Math.min(8, +p.bx || 0))], keeper: socket.id };   // (bx, 2026-12-04: burned to death — it starts charred)
+  const K = { id, room, x, y, born: now, name: String(p.name || '').slice(0, 40), fill, sz: Math.max(0, Math.min(400, +p.sz || 0)), fn: Math.max(0, Math.min(16, p.fn | 0)), dr: p.dr ? 1 : 0, bn: kbBnOf(p.bn), bk: kbBkOf(p.bk), dk: 0, env: '', ex: [0, 0, Math.max(0, Math.min(8, +p.bx || 0))], keeper: socket.id, blt: (p.blt | 0) & 15, bli: ITEMS.isItem(p.bli) ? p.bli : '' };   // (bx, 2026-12-04: burned to death — it starts charred)
   keptBodies.set(id, K);
   if (withStore === 'copy') kbCopyIn(room, socket, K); else if (withStore && invGatedRoom(room)) kbTakeIn(room, socket, K);   // (admin's copies: in any room — testing)
   kbSave(K);
@@ -23947,6 +23952,7 @@ function kbCopyIn(room, socket, K) {
   ledger.setHotbar(sk, [0, 0, 0, 0, 0, 0, 0, 0, 0], -1, 0);   // (a bar row is where worn gear is saved — `flush`)
   let worn = 0;
   for (const s of Object.keys(W)) { const id = W[s]; if (!id || !ITEMS.WORN_SLOTS.includes(s)) continue; ledger.creditItems(sk, [[id, 1]]); ledger.setWorn(sk, s, id); worn++; }
+  if (K.blt && K.bli) { ledger.creditItems(sk, [[K.bli, 1]]); worn++; }   // (…and a copy of the lantern on the belt)
   console.log(`kb: ${socket.id} died in admin mode — kept it all; body ${K.id} wears copies of ${worn}, ${dropped} copied from the hands dropped`);
 }
 // too many bodies near a new one: the oldest of them go, their things onto the ground as piles
