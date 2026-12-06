@@ -274,6 +274,9 @@ const LEA = 'fill="#70482a" stroke="#43291a" stroke-width=".8"', POL = 'fill="#d
 const DYE = { red: ['#a3302f', '#641d1d'], green: ['#41703c', '#274524'], white: ['#e6e1d6', '#9c988e'], black: ['#2a2a30', '#111114'], brown: ['#7a5638', '#4f3824'], purple: ['#603480', '#3a1e50'], blue: ['#2f3f8f', '#1a2458'] };
 SVG.leathercap = SV('<path d="M4 17c0-6 3.6-11 8-11s8 5 8 11v1.6H4z" ' + LEA + '/><path d="M12 6.2v11.6M4.4 15.6h15.2" stroke="#43291a" stroke-width=".9" fill="none"/>');
 SVG.kettlehat = SV('<path d="M6.4 13.6c0-4.4 2.5-7.6 5.6-7.6s5.6 3.2 5.6 7.6z" fill="#b8c0cc" stroke="#5b6472" stroke-width=".8"/><path d="M1.6 15.4c2.8-2 17.6-2 20.8 0-3.4 2-17.6 2-20.8 0z" fill="#9aa3b0" stroke="#5b6472" stroke-width=".8"/><path d="M12 6.2v7.2" stroke="#e8ecf2" stroke-width=".8"/>');
+// (2026-12-06, light fixes round 2 — the user: "we should probably add a separate wearable mining helmet item which has a light on it and goes in the hat slot") the
+//   MINING HELMET: an ochre iron shell with a narrow brim, a brass lamp at its front — lit while it is worn (client 16y `headMinerOn`, 16zf piece 'hat.miner')
+SVG.mininghelmet = SV('<path d="M5.6 15c0-5 2.9-8.6 6.4-8.6s6.4 3.6 6.4 8.6z" fill="#c8962e" stroke="#6e4f14" stroke-width=".8"/><path d="M2.4 15.6c3-1.4 16.2-1.4 19.2 0-3 1.6-16.2 1.6-19.2 0z" fill="#a97b22" stroke="#6e4f14" stroke-width=".8"/><rect x="9.6" y="8.2" width="4.8" height="3.8" rx="1.2" fill="#b58a3c" stroke="#5c4212" stroke-width=".7"/><circle cx="12" cy="10.1" r="1.4" fill="#fff6d8"/>');
 SVG.strawhat = SV('<path d="M7 13.4c0-4 2.2-6.8 5-6.8s5 2.8 5 6.8z" fill="#d6b86c" stroke="#8f7436" stroke-width=".8"/><path d="M1 15.2c3-2.2 19-2.2 22 0-3.4 2.2-18.6 2.2-22 0z" fill="#d6b86c" stroke="#8f7436" stroke-width=".8"/><path d="M7.2 12.4c3 .8 6.6.8 9.6 0" stroke="#a3302f" stroke-width="1.4" fill="none"/>');
 SVG.goldcirclet = SV('<ellipse cx="12" cy="13" rx="9" ry="3.6" fill="none" stroke="#d6ab45" stroke-width="1.8"/><path d="M12 7.6l1.6 2.6-1.6 2.2-1.6-2.2z" fill="#b41e32" stroke="#d6ab45" stroke-width=".7"/>');
 SVG.steelhelmet = RC(SVG.ironhelmet, { '#b8c0cc': '#dfe5ee', '#5b6472': '#8a6a2a', '#8f98a5': '#c8a046' }).replace('</svg>', '<path d="M12 6c2-3.4 5-4 7-3.2-2.6.4-4.6 1.8-5.6 4.2" fill="#b02c34" stroke="#701c22" stroke-width=".6"/></svg>');
@@ -303,6 +306,7 @@ Object.assign(ITEMS, {
   leather_cap: W_('head', 'leather', 1, 0, 'Leather cap', SVG.leathercap, 25),
   kettle_hat: W_('hat', 'plate', 3, 0, 'Kettle hat', SVG.kettlehat, 50),
   straw_hat: W_('hat', 'linen', 0.3, 0, 'Straw hat', SVG.strawhat, 10),
+  mining_helmet: W_('hat', 'plate', 2.5, 0, 'Mining helmet', SVG.mininghelmet, 60, { headLight: 1 }),   // (2026-12-06: a lamp at its front, lit while worn)
   gold_circlet: W_('hat', 'plate', 0.2, 0, 'Gold circlet', SVG.goldcirclet, 120, { deco: 1 }),
   steel_helmet: W_('head', 'plate', 4, 1, 'Steel helmet', SVG.steelhelmet, 110, { bars: ['eyes', 'hat'] }),
   red_wizard_hat: W_('hat', 'linen', 0.5, 0, 'Red wizard hat', hatOf('red'), 30),
@@ -377,7 +381,7 @@ const isItem = (id) => typeof id === 'string' && Object.prototype.hasOwnProperty
 function itemDefsWire() {
   return Object.keys(ITEMS).map(id => [id, { name: ITEMS[id].name, kind: ITEMS[id].kind, tier: ITEMS[id].tier | 0, svg: ITEMS[id].svg,
     make: ITEMS[id].make || null, obj: ITEMS[id].obj || null, pair: ITEMS[id].pair || null, stack: ITEMS[id].stack ? 1 : 0, slot: ITEMS[id].slot || null, mat: ITEMS[id].mat || null, wt: ITEMS[id].wt || 0,
-    bars: ITEMS[id].bars || null, eyes: ITEMS[id].eyes || null, prot: ITEMS[id].prot || null, deco: ITEMS[id].deco ? 1 : 0, spikes: ITEMS[id].spikes ? 1 : 0, harness: ITEMS[id].harness ? 1 : 0, piton: ITEMS[id].piton ? 1 : 0, hold: ITEMS[id].hold ? 1 : 0 }]);
+    bars: ITEMS[id].bars || null, eyes: ITEMS[id].eyes || null, prot: ITEMS[id].prot || null, deco: ITEMS[id].deco ? 1 : 0, spikes: ITEMS[id].spikes ? 1 : 0, harness: ITEMS[id].harness ? 1 : 0, piton: ITEMS[id].piton ? 1 : 0, hold: ITEMS[id].hold ? 1 : 0, headLight: ITEMS[id].headLight ? 1 : 0 }]);
 }
 // (worn gear, 2026-11-13 — client 16zi) `mat`: what a piece is made of ('plate' | 'mail' | 'leather' | 'padded' | 'linen' | 'glass' — what it stops is the client's dials,
 //   Avatar › 'Worn gear: what it does'); `wt`: its weight (only what you WEAR counts: the full iron set ≈ 19)

@@ -434,7 +434,8 @@
     // (§5z132, the user: in your hand "it should be much smaller, consistent with the size it is when on your head") · (§5z133: "It's not really visible in your hand
     //   at all … better if it was held in such a way as to be a bit visible") — CARRIED BY ITS STRAP: the model is the strap's loop (in your fist, `grip` 0.2) and the
     //   lamp beyond it, the lamp about the size it is on your head; 16 px end to end
-    headlamp: weapon(27, 8, 0.15, 0.2, 0.6, 'blunt', 'hl', { content: '🔦', lamp: { at: 13.9 / 14, r: 1.9 / 14, col: [0.92, 0.96, 1], cone: true, cfg: 'head' }, wear: true,
+  //   (2026-12-06, the user: "it shouldn't be held by the band when holding it in the hand") — held by its POD now (`grip` 0.74), the strap trailing behind the hand
+    headlamp: weapon(27, 8, 0.15, 0.74, 0.6, 'blunt', 'hl', { content: '🔦', lamp: { at: 13.9 / 14, r: 1.9 / 14, col: [0.92, 0.96, 1], cone: true, cfg: 'head' }, wear: true,
       right: 'switch', daze: false, carves: false, icon: 1.1, mat: 'steel', strikes: false, rest: 'level', offTilt: { beside: 1.55, back: -1.55, raised: 1.55 } }),
   });
   // ⭐ TOOLS, PIECE 1 (2026-10-25, the tools plan `scratchpad/kickoff_tools.md` §4, §13 — looks from `scratchpad/look/items/tools/round2.html`):
