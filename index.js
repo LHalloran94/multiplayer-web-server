@@ -28364,7 +28364,7 @@ io.on('connection', (socket) => {
     // (magic 19 round 5) …or an ARROW OF LIGHT from the asker's own BOUND BOW (`bndArrow`): free, never an item, gone a few seconds after it is loosed, never stored
     const boundArrowAsk = !!(data.bndArrow && data.type === 'stamp' && !data.item && typeof data.look === 'string' && data.look.startsWith('arrow_') && HELD.is(data.look) && magicBoundBowOf(currentAvatarRoom, socket.id));
     // (2026-12-06, CLIMBING — pitons + rope + harness, part 1) …or a PITON hammered into the rock (client 16zza): one comes out of the asker's pouch as the object, as an arrow does
-    const pitonAsk = !!(data.piton && data.type === 'stamp' && data.look === 'piton' && ITEMS.isItem(data.item) && ITEMS.ITEMS[data.item].piton);
+    const pitonAsk = !!(data.piton && data.type === 'stamp' && ((data.look === 'piton' && ITEMS.isItem(data.item) && ITEMS.ITEMS[data.item].piton) || (data.look === 'climbhold' && ITEMS.isItem(data.item) && ITEMS.ITEMS[data.item].hold)));   // (2026-12-06, handholds: a CLIMBING HOLD the same way)
     const ammoAsk = shardAsk || boundArrowAsk || pitonAsk || !!(data.ammo && data.type === 'stamp' && ITEMS.isItem(data.item) && ITEMS.ITEMS[data.item].kind === 'ammo');
     // (2026-10-26, tools piece 6) …nor is the ROPE a grappling hook takes with it as it is thrown (client 16za `hookOnLaunch`): asked while the hook is still in the
     //   asker's hand — checked below, once the room's props are loaded. Like an arrow it is free, not counted, and allowed on the spawn.
@@ -29703,7 +29703,7 @@ io.on('connection', (socket) => {
     const room = currentAvatarRoom; if (!room || typeof id !== 'string') return;
     const map = roomObjects[room], o = map && map.get(id);
     const hm = roomObjHeld[room], hs = hm && hm.get(id);
-    const ammo = o && ITEMS.isItem(o.item) && (ITEMS.ITEMS[o.item].kind === 'ammo' || !!ITEMS.ITEMS[o.item].piton);   // (2026-10-20) …an arrow lying or stuck anywhere: back into the pouch (2026-12-06: a piton too — whoever takes it out)
+    const ammo = o && ITEMS.isItem(o.item) && (ITEMS.ITEMS[o.item].kind === 'ammo' || !!ITEMS.ITEMS[o.item].piton || !!ITEMS.ITEMS[o.item].hold);   /* (handholds: a climbing hold too) */   // (2026-10-20) …an arrow lying or stuck anywhere: back into the pouch (2026-12-06: a piton too — whoever takes it out)
     if (!o || !o.item || o._burnt || !(ITEMS.isObjItem(o.item) || ammo) || o.eq || (hs && hs !== socket.id) || !(o.type === 'stamp' && o.loose && o.loose !== 2 && !o.mnt)) { socket.emit('obj-hold-no', { id }); return; }
     // (§5z74) …but not a SPENT explosive (a smoke can still venting, or anything whose fuse has run): it would go back on its stack as a new one
     { const sm = roomObjSt[room], r = sm && sm.get(id); if (r && r.lit && Date.now() >= r.lit.at + bombFuseMs(o)) { socket.emit('obj-hold-no', { id }); return; } }

@@ -290,6 +290,9 @@
   // ⭐ (2026-12-06, CLIMBING — pitons + rope + harness, part 1) A PITON hammered into the rock (client 16zza `climbHamStep`): never flown, never in a hand — put straight
   //   into the rock beside you and stuck there (`sticks`, `obj-stick`), its point (+x) in, its eye out. Its model is 16r's `piton`. `piton`: E takes it out, not into a hand.
   LOOKS.piton = Object.assign(arrowE('pt', 1, 1, 0, [1, 0]), { w: 12, h: 3, wt: 0.15, content: '⚲', mat: 'steel', arrow: false, piton: true, hurtFrom: 0.42, pierces: false });
+  // ⭐ (2026-12-06, CLIMBING — HANDHOLDS) A CLIMBING HOLD hammered in as a piton is (client 16zza): an iron STAPLE — two legs into the rock (+x), the rung across them outside
+  //   (along the depth) that a hand grips and a foot stands on. Its model is 16r's `climbhold`. `climbHold`: gripped and stood on, E takes it out.
+  LOOKS.climbhold = Object.assign(arrowE('ch', 1, 1, 0, [1, 0]), { w: 12, h: 5, wt: 0.3, content: '⊐', mat: 'steel', arrow: false, piton: true, climbHold: true, hurtFrom: 0.9, pierces: false });
 
   // ⭐ THROWABLES (2026-10-21, plan file §5z54 — the user's pick after polearms; looks agreed over two rounds, `scratchpad/look/items/throwables/`).
   //    A STACK in the pouch (server/items.js `stack`) with ONE in your main hand as the real object: throwing it spends it, and the next one comes
