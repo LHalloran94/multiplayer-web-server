@@ -29684,6 +29684,8 @@ io.on('connection', (socket) => {
       // (magic 11d) …or SEALED by somebody else
       if (!holdable(o) || (hs && hs !== socket.id) || magicSealedOther(room, id, socket.id)) { socket.emit('obj-hold-no', { id, sealed: magicSealedOther(room, id, socket.id) ? 1 : 0 }); if (!hm.size) delete roomObjHeld[room]; return; }
       if (o.bnd && o.bndBy !== socket.id) { socket.emit('obj-hold-no', { id }); if (!hm.size) delete roomObjHeld[room]; return; }   // (magic 19) a bound tool is its caster's alone
+      // (2026-12-06, climbing handholds round 2) a PITON or CLIMBING HOLD stuck in the rock is never taken hold of — it comes out only with E and climbing axes (`obj-pocket`)
+      if (ITEMS.isItem(o.item) && (ITEMS.ITEMS[o.item].piton || ITEMS.ITEMS[o.item].hold) && (o.stk || ((roomObjSt[room] || new Map()).get(id) || {}).stk)) { socket.emit('obj-hold-no', { id }); if (!hm.size) delete roomObjHeld[room]; return; }
       if (hs === socket.id) { if (setHand()) broadcastObjSt(room); return; }   // …already theirs: it may have changed HANDS
       setHand();
       hm.set(id, socket.id); (roomObjDrv[room] || (roomObjDrv[room] = new Map())).set(id, socket.id);
@@ -29707,6 +29709,12 @@ io.on('connection', (socket) => {
     if (!o || !o.item || o._burnt || !(ITEMS.isObjItem(o.item) || ammo) || o.eq || (hs && hs !== socket.id) || !(o.type === 'stamp' && o.loose && o.loose !== 2 && !o.mnt)) { socket.emit('obj-hold-no', { id }); return; }
     // (§5z74) …but not a SPENT explosive (a smoke can still venting, or anything whose fuse has run): it would go back on its stack as a new one
     { const sm = roomObjSt[room], r = sm && sm.get(id); if (r && r.lit && Date.now() >= r.lit.at + bombFuseMs(o)) { socket.emit('obj-hold-no', { id }); return; } }
+    // ⭐ (2026-12-06, climbing handholds round 2 — the user: 'other players should be able to take out the handholds and pitons, but only if they have climbing axes equipped') a PITON
+    //   or CLIMBING HOLD stuck in the rock comes out only for somebody holding climbing axes (one lying loose — its rock dug away — anybody may pick up)
+    if ((ITEMS.ITEMS[o.item].piton || ITEMS.ITEMS[o.item].hold) && (o.stk || ((roomObjSt[room] || new Map()).get(id) || {}).stk)) {
+      let axes = false; for (const q of map.values()) if (q && q.eq === socket.id && q.look === 'climbaxe') { axes = true; break; }
+      if (!axes) { socket.emit('obj-hold-no', { id }); return; }
+    }
     if (hm) { hm.delete(id); if (!hm.size) delete roomObjHeld[room]; }
     { const dm = roomObjDrv[room]; if (dm) { dm.delete(id); if (!dm.size) delete roomObjDrv[room]; } }
     { const sm = roomObjSt[room]; if (sm) sm.delete(id); }
