@@ -23917,7 +23917,7 @@ function kbMake(socket, room, id, p, withStore) {
   if (fill) { try { if (JSON.stringify(fill).length > 8000) fill = null; } catch (e) { fill = null; } }   // (its look: a painted face may be too big to keep — then the plain one)
   const K = { id, room, x, y, born: now, name: String(p.name || '').slice(0, 40), fill, sz: Math.max(0, Math.min(400, +p.sz || 0)), fn: Math.max(0, Math.min(16, p.fn | 0)), dr: p.dr ? 1 : 0, bn: kbBnOf(p.bn), bk: kbBkOf(p.bk), dk: 0, env: '', ex: [0, 0, Math.max(0, Math.min(8, +p.bx || 0))], keeper: socket.id };   // (bx, 2026-12-04: burned to death — it starts charred)
   keptBodies.set(id, K);
-  if (withStore && invGatedRoom(room)) kbTakeIn(room, socket, K);
+  if (withStore === 'copy') kbCopyIn(room, socket, K); else if (withStore && invGatedRoom(room)) kbTakeIn(room, socket, K);   // (admin's copies: in any room — testing)
   kbSave(K);
   io.to(room).emit('kb-add', Object.assign(kbWire(K), { from: socket.id }));
   if (KB.areaOld) kbAreaLimit(K);
@@ -23936,6 +23936,18 @@ function kbTakeIn(room, socket, K) {
   ledger.setHotbar(sk, [0, 0, 0, 0, 0, 0, 0, 0, 0], -1, 0);   // (a bar row is where worn gear is saved — `flush`)
   for (const s of Object.keys(W)) { ledger.setWorn(pk, s, null); const id = W[s]; if (id && ITEMS.WORN_SLOTS.includes(s) && ledger.itemCount(sk, id) > 0) ledger.setWorn(sk, s, id); }
   console.log(`kb: ${socket.id} died — ${held.mats.reduce((a, m) => a + m[1], 0)} cell(s) + ${held.prima} prima + ${held.items.reduce((a, e) => a + e[1], 0)} item(s) onto body ${K.id} (worn ${Object.keys(ledger.worn(sk)).length}), ${dropped} from the hands dropped`);
+}
+// (2026-12-07, the user: in admin mode 'the body should duplicate just the gear, and held items, but not the inventory, just for testing purposes') ADMIN MODE's death: you
+//   keep everything (as before); the body gets a COPY of what you wear (its own, worn — lootable) and a copy of each thing in your hands drops beside it. Nothing carried is copied.
+function kbCopyIn(room, socket, K) {
+  const pk = playerKeyFor(socket.id), sk = kbKey(K.id), W = Object.assign({}, ledger.worn(pk)), hand = [];
+  { const s = eqObjs.get(socket.id), map = roomObjects[room]; if (s && map) for (const oid of s) { const o = map.get(oid); if (o && o.eq === socket.id && o.item && !o.pair) hand.push(o.item); } }
+  let dropped = 0;
+  for (const it of hand) if (itemObjPlace(room, it, K.x + (dropped % 2 ? 14 : -14), K.y - 18, dropped % 2 ? 0.3 : -0.3, '', '')) dropped++;
+  ledger.setHotbar(sk, [0, 0, 0, 0, 0, 0, 0, 0, 0], -1, 0);   // (a bar row is where worn gear is saved — `flush`)
+  let worn = 0;
+  for (const s of Object.keys(W)) { const id = W[s]; if (!id || !ITEMS.WORN_SLOTS.includes(s)) continue; ledger.creditItems(sk, [[id, 1]]); ledger.setWorn(sk, s, id); worn++; }
+  console.log(`kb: ${socket.id} died in admin mode — kept it all; body ${K.id} wears copies of ${worn}, ${dropped} copied from the hands dropped`);
 }
 // too many bodies near a new one: the oldest of them go, their things onto the ground as piles
 function kbAreaLimit(K) {
@@ -28837,13 +28849,13 @@ io.on('connection', (socket) => {
   // (2026-12-02, the body after death) where health is the body the dying game names its body (`kb`) and says where it lies, its look and pose: the BODY IS KEPT
   //   (`kbMake`) — in a world with nothing carried off, an empty body
   socket.on('magic-died', (p) => { const t = Date.now(); if (currentAvatarRoom && t - (socket._magicDiedT || 0) > 1500) { socket._magicDiedT = t; magicDied(socket); }   // (magic step 2: a death in a world where nothing is carried off — the client sends this instead of `avt-died`)
-    if (currentAvatarRoom && p && kbIs(p.kb)) kbMake(socket, currentAvatarRoom, p.kb, p, false); });
+    if (currentAvatarRoom && p && kbIs(p.kb)) kbMake(socket, currentAvatarRoom, p.kb, p, adminSockets.has(socket.id) ? 'copy' : false); });
   socket.on('avt-died', (pd) => {
     if (!currentAvatarRoom) return;
     // (magic step 2) a death ends this life: what was learnt is forgotten (admin mode too — it keeps what you CARRY), and your own part of every spell changes
     { const t = Date.now(); if (t - (socket._magicDiedT || 0) > 1500) { socket._magicDiedT = t; magicDied(socket); } }
     const kb = pd && kbIs(pd.kb) ? pd.kb : null;
-    if (adminSockets.has(socket.id)) { if (kb) kbMake(socket, currentAvatarRoom, kb, pd, false); return; }   // (2026-11-03, the user: in admin mode you keep what you carry when you die) — the body is still left, with nothing on it
+    if (adminSockets.has(socket.id)) { if (kb) kbMake(socket, currentAvatarRoom, kb, pd, 'copy'); return; }   // (2026-12-07: …dressed in copies of your gear, copies of your hands' things beside it — `kbCopyIn`)   // (2026-11-03, the user: in admin mode you keep what you carry when you die) — the body is still left, with nothing on it
     const now = Date.now();
     if (now - lastDeathAt < 1500) return;
     lastDeathAt = now;
