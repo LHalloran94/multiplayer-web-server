@@ -27798,7 +27798,11 @@ io.on('connection', (socket) => {
     //   region — the land out to the horizon is dressed by the generator's own rules, and its region strip only reaches 65,536 columns
     if (typeof gen.climAt === 'function') { const cl = new Array(n * 4), rg = new Array(n);
       for (let k = 0; k < n; k++) { const v = gen.climAt(k * step); cl[k * 4] = v[0]; cl[k * 4 + 1] = v[1]; cl[k * 4 + 2] = v[2]; cl[k * 4 + 3] = v[3]; rg[k] = typeof gen.biomeAt === 'function' ? gen.biomeAt(k * step) & 255 : 0; }
-      rec.clim = cl; rec.reg = rg; }
+      rec.clim = cl; rec.reg = rg;
+      // (2026-12-08, round 16) and its LANDFORM (generator `featAt`): an index into `featKeys` per sample, 0 none
+      if (typeof gen.featAt === 'function') { const keys = [''], ix = new Map([['', 0]]), ft = new Array(n);
+        for (let k = 0; k < n; k++) { const f = gen.featAt(k * step) || ''; let j = ix.get(f); if (j == null) { j = keys.length; keys.push(f); ix.set(f, j); } ft[k] = j; }
+        rec.feat = ft; rec.featKeys = keys; } }
     _roomWideSurf.set(room, rec);
     return rec;
   }
@@ -27838,7 +27842,7 @@ io.on('connection', (socket) => {
       msg.surfStep = FAR_STEP; msg.surf = surf;
       msg.sea = Math.max(0, (gen.seaRow | 0) - orow) * TERRAIN_CELL;
       // …and the whole-world profile, once. See wideSurfFor: it cannot go stale, so it rides the first strip.
-      if (!wideSent) { const w = wideSurfFor(room, gen, geom); msg.wideStep = w.step; msg.wide = w.rows; msg.wideC0 = w.c0; if (w.clim) { msg.wideClim = w.clim; msg.wideReg = w.reg; } wideSent = 1; }
+      if (!wideSent) { const w = wideSurfFor(room, gen, geom); msg.wideStep = w.step; msg.wide = w.rows; msg.wideC0 = w.c0; if (w.clim) { msg.wideClim = w.clim; msg.wideReg = w.reg; } if (w.feat) { msg.wideFeat = w.feat; msg.wideFeatKeys = w.featKeys; } wideSent = 1; }
     }
     socket.emit('world-regions', msg);
   }

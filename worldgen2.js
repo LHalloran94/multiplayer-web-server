@@ -400,6 +400,9 @@ function makeGen2(cfg) {
   function climAt(c) { const ci = columnInfo(W, C, c); let cv = 0; for (const [m, k] of CLIM_COVER) if (ci.cover === m) { cv = k; break; }
     const b = (v) => Math.max(0, Math.min(255, Math.round((+v || 0) * 255)));
     return [b(ci.temp), b(ci.moist), cv, (ci.canTree ? 1 : 0) | (ci.kind === 'dunes' ? 2 : 0) | (ci.steep > 0.75 ? 4 : 0)]; }
+  // (2026-12-08, THE BACKDROP round 16) the generator's own LANDFORM at a column ('mesa', 'karst', 'moraine' … or '' for none), so the land
+  //   behind the world takes the same kind of country as the ground underfoot
+  function featAt(c) { return columnInfo(W, C, c).kind || ''; }
   function topLimitAt(c) {
     const s = columnInfo(W, C, c).surfRow;
     // ground, plus whatever stands on it (flora crowns, mounds).
@@ -493,7 +496,7 @@ function makeGen2(cfg) {
     // the surface `index.js` actually consumes — measured, not assumed: `fillPage` (3 call sites),
     // `pageEmpty` (1, via `PagedArray.seedEmpty`) and `bandGroundAt` (2, the spawn seam). The rest are here
     // because the probes and previewers need them.
-    fillPage, backingPage, hostPage, pageEmpty, topLimitAt, surfAt, biomeAt, climAt, bandGroundAt, fillColumn, matAt, strengthOf, skyIsles,
+    fillPage, backingPage, hostPage, pageEmpty, topLimitAt, surfAt, biomeAt, climAt, featAt, bandGroundAt, fillColumn, matAt, strengthOf, skyIsles,
     // The region names, so the wire can carry a byte and the client can still say what it means. ONE list, two
     // readers — the rule this whole port exists to keep.
     biomeKeys: BIOME.map(b => b.key), biomeNames: BIOME.map(b => b.name),
