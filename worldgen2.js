@@ -392,6 +392,14 @@ function makeGen2(cfg) {
   // ⚠️ A REGION IS DRESSING, NOT FORM. It says what covers the ground, never what shape the ground is — so it is
   // exactly the right thing to hang a BACKDROP off, and exactly the wrong thing to hang terrain off.
   function biomeAt(c) { const gi = columnInfo(W, C, c).sample; return (W.biome && gi >= 0) ? (W.biome[gi] | 0) : 0; }
+  // (2026-12-07, THE BACKDROP round 6) A COLUMN'S CLIMATE AND WHAT COVERS IT, for the land out to the horizon behind the world: the client
+  //   dresses that land by the same rules as `dress` (snow line and tree line from the temperature, the cover from the climate), so the
+  //   distance matches the ground you stand on. [temp 0-255, moist 0-255, cover class, flags: 1 trees may grow, 2 dunes, 4 steep]. Classes:
+  //   1 snow, 2 scree, 3 sand, 4 salt, 5 peat, 6 tufa, 7 gravel, 8 turf, 9 permafrost, 10 ash, 0 other.
+  const CLIM_COVER = [[M.snow, 1], [M.scree, 2], [M.sand, 3], [M.salt, 4], [M.peat, 5], [M.tufa, 6], [M.gravel, 7], [M.turf, 8], [M.permafrost, 9], [M.ash, 10]];
+  function climAt(c) { const ci = columnInfo(W, C, c); let cv = 0; for (const [m, k] of CLIM_COVER) if (ci.cover === m) { cv = k; break; }
+    const b = (v) => Math.max(0, Math.min(255, Math.round((+v || 0) * 255)));
+    return [b(ci.temp), b(ci.moist), cv, (ci.canTree ? 1 : 0) | (ci.kind === 'dunes' ? 2 : 0) | (ci.steep > 0.75 ? 4 : 0)]; }
   function topLimitAt(c) {
     const s = columnInfo(W, C, c).surfRow;
     // ground, plus whatever stands on it (flora crowns, mounds).
@@ -485,7 +493,7 @@ function makeGen2(cfg) {
     // the surface `index.js` actually consumes — measured, not assumed: `fillPage` (3 call sites),
     // `pageEmpty` (1, via `PagedArray.seedEmpty`) and `bandGroundAt` (2, the spawn seam). The rest are here
     // because the probes and previewers need them.
-    fillPage, backingPage, hostPage, pageEmpty, topLimitAt, surfAt, biomeAt, bandGroundAt, fillColumn, matAt, strengthOf, skyIsles,
+    fillPage, backingPage, hostPage, pageEmpty, topLimitAt, surfAt, biomeAt, climAt, bandGroundAt, fillColumn, matAt, strengthOf, skyIsles,
     // The region names, so the wire can carry a byte and the client can still say what it means. ONE list, two
     // readers — the rule this whole port exists to keep.
     biomeKeys: BIOME.map(b => b.key), biomeNames: BIOME.map(b => b.name),

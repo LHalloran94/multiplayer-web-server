@@ -27794,6 +27794,11 @@ io.on('connection', (socket) => {
     const RLIM = (WORLDGEN2 && WORLDGEN2.LAYOUT_ROWS) ? WORLDGEN2.LAYOUT_ROWS | 0 : geom.rows;
     for (let k = 0; k < n; k++) rows[k] = Math.max(-RLIM, Math.min(RLIM, (gen.surfAt(k * step) | 0) - orow));
     const rec = { step, rows, c0: -oc };
+    // (2026-12-07, THE BACKDROP round 6) the whole world's CLIMATE beside its profile, once: 4 bytes a sample (generator `climAt`) and its
+    //   region — the land out to the horizon is dressed by the generator's own rules, and its region strip only reaches 65,536 columns
+    if (typeof gen.climAt === 'function') { const cl = new Array(n * 4), rg = new Array(n);
+      for (let k = 0; k < n; k++) { const v = gen.climAt(k * step); cl[k * 4] = v[0]; cl[k * 4 + 1] = v[1]; cl[k * 4 + 2] = v[2]; cl[k * 4 + 3] = v[3]; rg[k] = typeof gen.biomeAt === 'function' ? gen.biomeAt(k * step) & 255 : 0; }
+      rec.clim = cl; rec.reg = rg; }
     _roomWideSurf.set(room, rec);
     return rec;
   }
@@ -27833,7 +27838,7 @@ io.on('connection', (socket) => {
       msg.surfStep = FAR_STEP; msg.surf = surf;
       msg.sea = Math.max(0, (gen.seaRow | 0) - orow) * TERRAIN_CELL;
       // …and the whole-world profile, once. See wideSurfFor: it cannot go stale, so it rides the first strip.
-      if (!wideSent) { const w = wideSurfFor(room, gen, geom); msg.wideStep = w.step; msg.wide = w.rows; msg.wideC0 = w.c0; wideSent = 1; }
+      if (!wideSent) { const w = wideSurfFor(room, gen, geom); msg.wideStep = w.step; msg.wide = w.rows; msg.wideC0 = w.c0; if (w.clim) { msg.wideClim = w.clim; msg.wideReg = w.reg; } wideSent = 1; }
     }
     socket.emit('world-regions', msg);
   }
