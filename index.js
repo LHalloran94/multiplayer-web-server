@@ -27802,7 +27802,9 @@ io.on('connection', (socket) => {
       // (2026-12-08, round 16) and its LANDFORM (generator `featAt`): an index into `featKeys` per sample, 0 none
       if (typeof gen.featAt === 'function') { const keys = [''], ix = new Map([['', 0]]), ft = new Array(n);
         for (let k = 0; k < n; k++) { const f = gen.featAt(k * step) || ''; let j = ix.get(f); if (j == null) { j = keys.length; keys.push(f); ix.set(f, j); } ft[k] = j; }
-        rec.feat = ft; rec.featKeys = keys; } }
+        rec.feat = ft; rec.featKeys = keys; }
+      // (2026-12-08, round 18) and the rock under it (generator `lithAt`, 255 unknown)
+      if (typeof gen.lithAt === 'function') { const lt = new Array(n); for (let k = 0; k < n; k++) lt[k] = gen.lithAt(k * step) & 255; rec.lith = lt; } }
     _roomWideSurf.set(room, rec);
     return rec;
   }
@@ -27842,7 +27844,7 @@ io.on('connection', (socket) => {
       msg.surfStep = FAR_STEP; msg.surf = surf;
       msg.sea = Math.max(0, (gen.seaRow | 0) - orow) * TERRAIN_CELL;
       // …and the whole-world profile, once. See wideSurfFor: it cannot go stale, so it rides the first strip.
-      if (!wideSent) { const w = wideSurfFor(room, gen, geom); msg.wideStep = w.step; msg.wide = w.rows; msg.wideC0 = w.c0; if (w.clim) { msg.wideClim = w.clim; msg.wideReg = w.reg; } if (w.feat) { msg.wideFeat = w.feat; msg.wideFeatKeys = w.featKeys; } wideSent = 1; }
+      if (!wideSent) { const w = wideSurfFor(room, gen, geom); msg.wideStep = w.step; msg.wide = w.rows; msg.wideC0 = w.c0; if (w.clim) { msg.wideClim = w.clim; msg.wideReg = w.reg; } if (w.feat) { msg.wideFeat = w.feat; msg.wideFeatKeys = w.featKeys; } if (w.lith) msg.wideLith = w.lith; wideSent = 1; }
     }
     socket.emit('world-regions', msg);
   }

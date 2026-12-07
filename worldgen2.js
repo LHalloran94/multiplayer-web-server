@@ -403,6 +403,9 @@ function makeGen2(cfg) {
   // (2026-12-08, THE BACKDROP round 16) the generator's own LANDFORM at a column ('mesa', 'karst', 'moraine' … or '' for none), so the land
   //   behind the world takes the same kind of country as the ground underfoot
   function featAt(c) { return columnInfo(W, C, c).kind || ''; }
+  // (2026-12-08, round 18) the ROCK under a column (pipeline `LITH`: 0 basement, 1 granite, 2 basalt, 3 sandstone, 4 limestone, 5 shale,
+  //   6 evaporite) — the backdrop's cliffs are made of it
+  function lithAt(c) { const v = columnInfo(W, C, c).lith; return v == null ? 255 : v | 0; }
   function topLimitAt(c) {
     const s = columnInfo(W, C, c).surfRow;
     // ground, plus whatever stands on it (flora crowns, mounds).
@@ -496,7 +499,7 @@ function makeGen2(cfg) {
     // the surface `index.js` actually consumes — measured, not assumed: `fillPage` (3 call sites),
     // `pageEmpty` (1, via `PagedArray.seedEmpty`) and `bandGroundAt` (2, the spawn seam). The rest are here
     // because the probes and previewers need them.
-    fillPage, backingPage, hostPage, pageEmpty, topLimitAt, surfAt, biomeAt, climAt, featAt, bandGroundAt, fillColumn, matAt, strengthOf, skyIsles,
+    fillPage, backingPage, hostPage, pageEmpty, topLimitAt, surfAt, biomeAt, climAt, featAt, lithAt, bandGroundAt, fillColumn, matAt, strengthOf, skyIsles,
     // The region names, so the wire can carry a byte and the client can still say what it means. ONE list, two
     // readers — the rule this whole port exists to keep.
     biomeKeys: BIOME.map(b => b.key), biomeNames: BIOME.map(b => b.name),
