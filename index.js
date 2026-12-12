@@ -17524,23 +17524,33 @@ db.exec(`CREATE TABLE IF NOT EXISTS world_walls (
   mat  INTEGER NOT NULL,
   PRIMARY KEY (room, wi)
 ) WITHOUT ROWID`);
+// (round 2) …and its damage, as the ground's: `w` how worn (0…60, as `world_wear`), `p` where it was struck (the client's packed point), `st` the axe's strokes on it (JSON)
+for (const [col, ty] of [['w', 'INTEGER'], ['p', 'INTEGER'], ['st', 'TEXT']]) { try { db.exec('ALTER TABLE world_walls ADD COLUMN ' + col + ' ' + ty); } catch (e) { /* already there */ } }
+const _putWallX = db.prepare('UPDATE world_walls SET w = ?, p = ?, st = ? WHERE room = ? AND wi = ?');
+const roomWallX = new Map();   // room → Map(wi → { w, p, st: [strokes as sent] }): only the damaged ones
 const _putWall = db.prepare('INSERT INTO world_walls (room, wi, mat) VALUES (?, ?, ?) ON CONFLICT(room, wi) DO UPDATE SET mat=excluded.mat');
-const _getWalls = db.prepare('SELECT wi, mat FROM world_walls WHERE room = ?');
+const _getWalls = db.prepare('SELECT wi, mat, w, p, st FROM world_walls WHERE room = ?');
 const _delWall = db.prepare('DELETE FROM world_walls WHERE room = ? AND wi = ?');
 const roomWalls = new Map();   // room → Map(chunk → Map(wi → material)), loaded from disk the first time a room is asked about
 function wallsOf(room) {
   let W = roomWalls.get(room); if (W) return W;
-  roomWalls.set(room, W = new Map()); const geom = worldGeom(room);
-  try { for (const e of _getWalls.all(room)) { const ch = wearChunkOf(geom, e.wi); let m = W.get(ch); if (!m) W.set(ch, m = new Map()); m.set(e.wi, e.mat); } } catch (e) { console.error('[walls] load', e.message); }
+  roomWalls.set(room, W = new Map()); const geom = worldGeom(room), X = new Map(); roomWallX.set(room, X);
+  try { for (const e of _getWalls.all(room)) { const ch = wearChunkOf(geom, e.wi); let m = W.get(ch); if (!m) W.set(ch, m = new Map()); m.set(e.wi, e.mat);
+    if (e.w || e.st) { let st = []; try { st = e.st ? JSON.parse(e.st) : []; } catch (_) {} X.set(e.wi, { w: e.w | 0, p: e.p | 0, st }); } } } catch (e) { console.error('[walls] load', e.message); }
   return W;
 }
 function wallAt(room, geom, wi) { const m = wallsOf(room).get(wearChunkOf(geom, wi)); return (m && m.get(wi)) || 0; }
 function wallSet(room, geom, wi, mat) {   // (mat 0 = gone)
-  const W = wallsOf(room), ch = wearChunkOf(geom, wi); let m = W.get(ch);
+  const W = wallsOf(room), ch = wearChunkOf(geom, wi); let m = W.get(ch); roomWallX.get(room).delete(wi);
   if (mat) { if (!m) W.set(ch, m = new Map()); m.set(wi, mat); _putWall.run(room, wi, mat); }
   else if (m && m.delete(wi)) { if (!m.size) W.delete(ch); _delWall.run(room, wi); }
 }
-function wallsFor(room, chunks) { const W = wallsOf(room), c = []; for (const p of chunks) { const m = W.get(p | 0); if (m) for (const [wi, v] of m) c.push(wi, v); } return { c, clear: chunks.slice() }; }
+function wallXPut(room, wi, f) { const X = roomWallX.get(room); let e = X.get(wi); if (!e) X.set(wi, e = { w: 0, p: 0, st: [] }); f(e); _putWallX.run(e.w, e.p, e.st.length ? JSON.stringify(e.st) : null, room, wi); }
+function wallsFor(room, chunks) {
+  const W = wallsOf(room), X = roomWallX.get(room), c = [], w = [], st = [];
+  for (const p of chunks) { const m = W.get(p | 0); if (m) for (const [wi, v] of m) { c.push(wi, v); const e = X.size && X.get(wi); if (e) { if (e.w) w.push(wi, e.w, e.p); for (const q of e.st) st.push(...q); } } }
+  const out = { c, clear: chunks.slice() }; if (w.length) out.w = w; if (st.length) out.s = st; return out;
+}
 // what may be painted: anything solid you can carry (wood and leaves too) — not a liquid, glass (16, nothing to see behind it yet), a hazard or an object's own cells
 const wallMatOk = (v) => v > 0 && v !== 16 && v !== 17 && !isFluidId(v) && !isBodyId(v) && v < CUSTOM_MAT_MIN;
 // does what stands in front hide this cell? (air, liquid, plants, glass and objects' cells do not). Unproduced ground (−1) does.
@@ -29155,8 +29165,23 @@ io.on('connection', (socket) => {
   // ⭐⭐ (2026-12-12, BACKGROUND PAINTING) A WALL PAINTED OR TAKEN DOWN (the client's 16zzf): { op: 'put', mat, c: [cells] } · { op: 'take', c, undo | pile | vx, h }.
   //   The client has shown it already; what is refused here goes back to the sender as it really is, the rest to everybody else. Paid for as a block is (held first,
   //   then Prima, 'terrain-edit'); taken down, each cell gives its block back: into the pouch (`undo`), one pile (`pile`, by hand), or a pick-up a cell (a tool).
+  //   (round 2: a tool treats it as it treats the ground) { op: 'wear', c: [cell, wear, where struck, …] } · { op: 'stroke', a: an axe's stroke, d: the one it replaced } — kept
+  //   on the cell, relayed, gone with it. A take with `load` = onto a spade: nothing given here ('spade-throw' lays it down, as a scoop of the ground).
   socket.on('wall-edit', (m) => {
-    const room = currentAvatarRoom; if (!room || !m || !Array.isArray(m.c) || !m.c.length) return;
+    const room = currentAvatarRoom; if (!room || !m) return;
+    if (m.op === 'wear' || m.op === 'stroke') {
+      if (!overworldRooms.has(room) || !canBuild()) return; const geom = worldGeom(room);
+      if (m.op === 'wear') { if (!Array.isArray(m.c)) return; const out = [];
+        for (let i = 0; i + 2 < Math.min(m.c.length, 48); i += 3) { const wi = m.c[i], w = Math.max(1, Math.min(60, m.c[i + 1] | 0)), p = Math.max(0, Math.min(0xffffff, m.c[i + 2] | 0)); if (!Number.isInteger(wi) || !wallAt(room, geom, wi)) continue;
+          wallXPut(room, wi, e => { e.w = w; if (!e.p) e.p = p; }); out.push(wi, w, p); }
+        if (out.length) socket.to(room).emit('wall-cells', { w: out }); return; }
+      const a = m.a; if (!Array.isArray(a) || a.length !== 6 || !a.every(Number.isFinite)) return;
+      const q = [a[0] | 0, Math.round(a[1]), Math.round(a[2]), a[3] ? 1 : 0, Math.max(1, Math.min(255, a[4] | 0)), Math.max(0, Math.min(255, a[5] | 0))], x = q[1] / 4, y = q[2] / 4;
+      if (!q[0] || x < 0 || y < 0 || x >= geom.cols * TERRAIN_CELL || y >= geom.rows * TERRAIN_CELL) return; const wi = strokeCell(geom, x, y); if (!wallAt(room, geom, wi)) return;
+      wallXPut(room, wi, e => { e.st = e.st.filter(v => v[0] !== q[0] && v[0] !== m.d).concat([q]).slice(-16); });
+      socket.to(room).emit('wall-cells', Number.isInteger(m.d) ? { s: q, sd: [m.d] } : { s: q }); return;
+    }
+    if (!Array.isArray(m.c) || !m.c.length) return;
     const geom = worldGeom(room), N = geom.cols * geom.rows, ask = [...new Set(m.c.slice(0, 64))].filter(v => Number.isInteger(v) && v >= 0 && v < N); if (!ask.length) return;
     const st = peekCells(room), grid = st && st.terrain, done = [], key = playerKeyFor(socket.id), gated = invGatedRoom(room);
     if (overworldRooms.has(room) && grid && canBuild()) {
@@ -29176,7 +29201,8 @@ io.on('connection', (socket) => {
         for (const i of ask) { const v = wallAt(room, geom, i); if (!v) continue; wallSet(room, geom, i, 0); done.push(i, 0); got.set(v, (got.get(v) || 0) + 1); bits.push([i, v]); }
         if (gated && bits.length) {
           const at = (i) => { const c = (i / geom.rows) | 0; return [(c + 0.5) * TERRAIN_CELL, (i - c * geom.rows + 0.5) * TERRAIN_CELL]; };
-          if (m.undo) ledger.credit(key, [...got]);
+          if (m.load) { /* on the spade */ }
+          else if (m.undo) ledger.credit(key, [...got]);
           else if (m.pile) { let x = 0, y = 0; for (const [i] of bits) { const p = at(i); x += p[0]; y += p[1]; } dropWhy = 'wall'; const L = [...got]; for (let q = 0; q < L.length; q += 8) spawnDrop(room, x / bits.length, y / bits.length, L.slice(q, q + 8)); }
           else { const vx = Number.isFinite(+m.vx) ? Math.max(-0.3, Math.min(0.3, +m.vx)) : 0, hold = Math.max(0, Math.min(4000, m.h | 0)); dropWhy = 'wall';
             for (const [i, v] of bits) { const p = at(i); spawnDrop(room, p[0], p[1], [[v, 1]], 0, { vx: vx * (0.5 + Math.random()), lone: 1, hold }); } }
