@@ -16024,6 +16024,8 @@ function sendChunkContent(sock, room, chunks) {
     if (dmg.length) _msg.dmg = dmg;      // sparse [wireIndex, hpLeft, …] — see the note where it is gathered
     sock.emit('terrain-set', _msg);
   }
+  // (2026-12-12) …and the walls painted behind them (`wallsFor`)
+  if (overworldRooms.has(room)) sock.emit('wall-cells', wallsFor(room, chunks));
   // (2026-10-29) …and a tool's wear on these chunks' cells (`wearFor`), after their terrain, which it needs to land on
   { const _wr = wearFor(room, chunks, s.terrain); if (_wr) sock.emit('terrain-wear', _wr); }
   // (2026-10-31, the notch round 3) …and the axe's strokes on their wood (`strokesFor`)
@@ -17512,6 +17514,44 @@ function wearFor(room, chunks, terrain) {
       if (e[5] || e[6] || e[7]) n.push(wi, e[5] || 0, e[6] || 0, e[7] || 0); }   // (the notch round 2: [wi, level, upright, log])
     if (!m.size) W.by.delete(ch | 0); }
   return c.length ? { c, pp, pa, n } : null;
+}
+// ⭐⭐ (2026-12-12, BACKGROUND PAINTING — scratchpad/kickoff_background_painting.md) THE PAINTED WALL: one material a cell, BEHIND the terrain (the client draws it at the
+//   cave wall's depth). The Overworld only. Its own table, keyed by cell, held here by chunk, sent with its chunk (`wallsFor`, always — with the chunks it speaks for, so a wall
+//   gone meanwhile goes). Nothing in the world reads it: no body, powder, liquid, fire or light. PROCESSOR: a map lookup a cell placed or taken.
+db.exec(`CREATE TABLE IF NOT EXISTS world_walls (
+  room TEXT    NOT NULL,
+  wi   INTEGER NOT NULL,
+  mat  INTEGER NOT NULL,
+  PRIMARY KEY (room, wi)
+) WITHOUT ROWID`);
+const _putWall = db.prepare('INSERT INTO world_walls (room, wi, mat) VALUES (?, ?, ?) ON CONFLICT(room, wi) DO UPDATE SET mat=excluded.mat');
+const _getWalls = db.prepare('SELECT wi, mat FROM world_walls WHERE room = ?');
+const _delWall = db.prepare('DELETE FROM world_walls WHERE room = ? AND wi = ?');
+const roomWalls = new Map();   // room → Map(chunk → Map(wi → material)), loaded from disk the first time a room is asked about
+function wallsOf(room) {
+  let W = roomWalls.get(room); if (W) return W;
+  roomWalls.set(room, W = new Map()); const geom = worldGeom(room);
+  try { for (const e of _getWalls.all(room)) { const ch = wearChunkOf(geom, e.wi); let m = W.get(ch); if (!m) W.set(ch, m = new Map()); m.set(e.wi, e.mat); } } catch (e) { console.error('[walls] load', e.message); }
+  return W;
+}
+function wallAt(room, geom, wi) { const m = wallsOf(room).get(wearChunkOf(geom, wi)); return (m && m.get(wi)) || 0; }
+function wallSet(room, geom, wi, mat) {   // (mat 0 = gone)
+  const W = wallsOf(room), ch = wearChunkOf(geom, wi); let m = W.get(ch);
+  if (mat) { if (!m) W.set(ch, m = new Map()); m.set(wi, mat); _putWall.run(room, wi, mat); }
+  else if (m && m.delete(wi)) { if (!m.size) W.delete(ch); _delWall.run(room, wi); }
+}
+function wallsFor(room, chunks) { const W = wallsOf(room), c = []; for (const p of chunks) { const m = W.get(p | 0); if (m) for (const [wi, v] of m) c.push(wi, v); } return { c, clear: chunks.slice() }; }
+// what may be painted: anything solid you can carry (wood and leaves too) — not a liquid, glass (16, nothing to see behind it yet), a hazard or an object's own cells
+const wallMatOk = (v) => v > 0 && v !== 16 && v !== 17 && !isFluidId(v) && !isBodyId(v) && v < CUSTOM_MAT_MIN;
+// does what stands in front hide this cell? (air, liquid, plants, glass and objects' cells do not). Unproduced ground (−1) does.
+const wallFrontBlocks = (v) => v < 0 || (v > 0 && v !== 16 && !isFluidId(v) && !isBodyId(v) && !isPlantId(v));
+// does a wall cell here touch something: the world's own back wall (at or below the column's ground line), a block or another wall beside it
+function wallTouches(room, geom, grid, wi) {
+  const c = (wi / geom.rows) | 0, r = wi - c * geom.rows, g = _genRooms.get(room) || _roomGens.get(room);
+  if (g && typeof g.surfAt === 'function' && r >= (g.surfAt((g.originCol | 0) + c) | 0) - (g.originRow | 0)) return true;
+  for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const cc = c + dc, rr = r + dr; if (cc < 0 || rr < 0 || cc >= geom.cols || rr >= geom.rows) continue;
+    const i = cc * geom.rows + rr, v = peekCellAt(grid, i); if (wallAt(room, geom, i) || (v > 0 && !isFluidId(v) && !isBodyId(v))) return true; }
+  return false;
 }
 // ⭐⭐ (2026-10-31, THE NOTCH ROUND 3 — scratchpad/kickoff_notch_3.md) THE AXE'S STROKES. A chop leaves one short cut where the head met the wood (the client's
 //   16a `woodStrokes`): [x, y (world px), kind (0 level, 1 upright), tilt byte (128 = none), blows, the material under its middle]. Kept here by chunk (its middle's),
@@ -29111,6 +29151,41 @@ io.on('connection', (socket) => {
     socket.emit('wood-strokes', { a }); socket.to(room).emit('wood-strokes', { a });
     // (increment 3) it falls AWAY from whoever gave the last blow (`px`, their x as they swung — the user's answer)
     if (WOOD.blows(Ln) >= WOOD.need(Ln, kk)) { if (m.lg) lgCut(room, Ln, socket.id); else woodFell(room, Ln, socket.id, Number.isFinite(+m.px) && +m.px > (Ln.x0 + Ln.x1) / 2 ? -1 : 1); }
+  });
+  // ⭐⭐ (2026-12-12, BACKGROUND PAINTING) A WALL PAINTED OR TAKEN DOWN (the client's 16zzf): { op: 'put', mat, c: [cells] } · { op: 'take', c, undo | pile | vx, h }.
+  //   The client has shown it already; what is refused here goes back to the sender as it really is, the rest to everybody else. Paid for as a block is (held first,
+  //   then Prima, 'terrain-edit'); taken down, each cell gives its block back: into the pouch (`undo`), one pile (`pile`, by hand), or a pick-up a cell (a tool).
+  socket.on('wall-edit', (m) => {
+    const room = currentAvatarRoom; if (!room || !m || !Array.isArray(m.c) || !m.c.length) return;
+    const geom = worldGeom(room), N = geom.cols * geom.rows, ask = [...new Set(m.c.slice(0, 64))].filter(v => Number.isInteger(v) && v >= 0 && v < N); if (!ask.length) return;
+    const st = peekCells(room), grid = st && st.terrain, done = [], key = playerKeyFor(socket.id), gated = invGatedRoom(room);
+    if (overworldRooms.has(room) && grid && canBuild()) {
+      if (m.op === 'put') {
+        const mat = m.mat | 0, w = gated && MATGEN.primaRefinable(mat) ? MATGEN.primaWorthOf(mat) : 0;
+        if (wallMatOk(mat)) {
+          let have = gated ? ledger.budget(key, mat) : Infinity, pri = w ? Math.floor(ledger.prima(key) / w) : 0, fromMat = 0, fromPri = 0;
+          let left = ask.filter(i => !wallAt(room, geom, i) && !wallFrontBlocks(peekCellAt(grid, i)));
+          for (let go = true; go && left.length;) { go = false; const next = [];   // (one touching only another of this same stroke goes in once that one has)
+            for (const i of left) { if (have + pri <= 0) break; if (!wallTouches(room, geom, grid, i)) { next.push(i); continue; }
+              wallSet(room, geom, i, mat); done.push(i, mat); go = true; if (have > 0) { have--; fromMat++; } else { pri--; fromPri++; } }
+            left = next; }
+          if (gated && done.length) { if (fromMat) ledger.spend(key, mat, fromMat); if (fromPri) ledger.grantPrima(key, -fromPri * w); }
+        }
+      } else if (m.op === 'take') {
+        const got = new Map(), bits = [];
+        for (const i of ask) { const v = wallAt(room, geom, i); if (!v) continue; wallSet(room, geom, i, 0); done.push(i, 0); got.set(v, (got.get(v) || 0) + 1); bits.push([i, v]); }
+        if (gated && bits.length) {
+          const at = (i) => { const c = (i / geom.rows) | 0; return [(c + 0.5) * TERRAIN_CELL, (i - c * geom.rows + 0.5) * TERRAIN_CELL]; };
+          if (m.undo) ledger.credit(key, [...got]);
+          else if (m.pile) { let x = 0, y = 0; for (const [i] of bits) { const p = at(i); x += p[0]; y += p[1]; } dropWhy = 'wall'; const L = [...got]; for (let q = 0; q < L.length; q += 8) spawnDrop(room, x / bits.length, y / bits.length, L.slice(q, q + 8)); }
+          else { const vx = Number.isFinite(+m.vx) ? Math.max(-0.3, Math.min(0.3, +m.vx)) : 0, hold = Math.max(0, Math.min(4000, m.h | 0)); dropWhy = 'wall';
+            for (const [i, v] of bits) { const p = at(i); spawnDrop(room, p[0], p[1], [[v, 1]], 0, { vx: vx * (0.5 + Math.random()), lone: 1, hold }); } }
+        }
+      }
+    }
+    if (done.length) socket.to(room).emit('wall-cells', { c: done });
+    if (gated && done.length) sendInvSync(socket, room);
+    if (done.length < ask.length * 2) { const c = []; for (const i of ask) c.push(i, wallAt(room, geom, i)); socket.emit('wall-cells', { c }); }
   });
   socket.on('terrain-edit', ({ op, x, y, r, mat, shape, hard, keepLiq, hits, editor, skip, thrown }) => {
     // ⚠️ AT THE VERY TOP, BEFORE EVERY GUARD. A trace that sits after the guards cannot tell "the message never
