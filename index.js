@@ -17556,7 +17556,11 @@ const wallMatOk = (v) => v > 0 && v !== 16 && v !== 17 && !isFluidId(v) && !isBo
 // does what stands in front hide this cell? (air, liquid, plants, glass and objects' cells do not). Unproduced ground (−1) does.
 const wallFrontBlocks = (v) => v < 0 || (v > 0 && v !== 16 && !isFluidId(v) && !isBodyId(v) && !isPlantId(v));
 // does a wall cell here touch something: the world's own back wall (at or below the column's ground line), a block or another wall beside it
+// behind a block: only where that block is open to the air on a side (never past it to the next one in)
+function wallEdgeOpen(geom, grid, wi) { const c = (wi / geom.rows) | 0, r = wi - c * geom.rows;
+  return [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => { const cc = c + a, rr = r + b; return cc >= 0 && rr >= 0 && cc < geom.cols && rr < geom.rows && !wallFrontBlocks(peekCellAt(grid, cc * geom.rows + rr)); }); }
 function wallTouches(room, geom, grid, wi) {
+  if (wallFrontBlocks(peekCellAt(grid, wi))) return true;   // (the block in front of it)
   const c = (wi / geom.rows) | 0, r = wi - c * geom.rows, g = _genRooms.get(room) || _roomGens.get(room);
   if (g && typeof g.surfAt === 'function' && r >= (g.surfAt((g.originCol | 0) + c) | 0) - (g.originRow | 0)) return true;
   for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const cc = c + dc, rr = r + dr; if (cc < 0 || rr < 0 || cc >= geom.cols || rr >= geom.rows) continue;
@@ -29189,7 +29193,7 @@ io.on('connection', (socket) => {
         const mat = m.mat | 0, w = gated && MATGEN.primaRefinable(mat) ? MATGEN.primaWorthOf(mat) : 0;
         if (wallMatOk(mat)) {
           let have = gated ? ledger.budget(key, mat) : Infinity, pri = w ? Math.floor(ledger.prima(key) / w) : 0, fromMat = 0, fromPri = 0;
-          let left = ask.filter(i => !wallAt(room, geom, i) && !wallFrontBlocks(peekCellAt(grid, i)));
+          let left = ask.filter(i => !wallAt(room, geom, i) && (!wallFrontBlocks(peekCellAt(grid, i)) || wallEdgeOpen(geom, grid, i)));
           for (let go = true; go && left.length;) { go = false; const next = [];   // (one touching only another of this same stroke goes in once that one has)
             for (const i of left) { if (have + pri <= 0) break; if (!wallTouches(room, geom, grid, i)) { next.push(i); continue; }
               wallSet(room, geom, i, mat); done.push(i, mat); go = true; if (have > 0) { have--; fromMat++; } else { pri--; fromPri++; } }
