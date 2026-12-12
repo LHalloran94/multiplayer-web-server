@@ -17544,12 +17544,16 @@ function wallsOf(room) {
 //   otherwise') BEHIND THE GROUND stands the rock it was made of (worldgen2 `natPage`): nothing is kept for it until it is touched. What players changed is in `world_walls`: a material =
 //   painted there, or worn; `WALL_GONE` = mined out of the rock. Behind it the client draws one deep layer nobody can break.
 const WALL_GONE = 255;
+//   (2026-12-13, after play 7 — the user: 'holes are permanent') …and a tile a PLAYER PUT there is kept as its material + 128 (`WALL_PUT`; materials here are under 94), even where it is the rock's own:
+//   the client works out how deep a hole is from the rock that was never taken out, so filling part of one changes no depth. One painted before this (no mark) counts as put there if it is not the rock's own
+const WALL_PUT = 128;
+function wallSent(v, nat) { return v === WALL_GONE ? 0 : !v ? nat : v & WALL_PUT || v === nat ? v : v | WALL_PUT; }
 function natAt(room, geom, wi) { const g = _genRooms.get(room) || _roomGens.get(room); if (!g || !g.natPage || !overworldRooms.has(room)) return 0;
   const c = (wi / geom.rows) | 0, r = wi - c * geom.rows, v = g.natPage(wearChunkOf(geom, wi), geom)[(r & 63) * 64 + (c & 63)]; return v && wallMatOk(v) ? v : 0; }
-function wallAt(room, geom, wi) { const m = wallsOf(room).get(wearChunkOf(geom, wi)), v = m && m.get(wi); return v === WALL_GONE ? 0 : v || natAt(room, geom, wi); }
+function wallAt(room, geom, wi) { const m = wallsOf(room).get(wearChunkOf(geom, wi)), v = m && m.get(wi); return v === WALL_GONE ? 0 : v ? v & 127 : natAt(room, geom, wi); }
 function wallSet(room, geom, wi, mat) {   // (mat 0 = gone)
   const W = wallsOf(room), ch = wearChunkOf(geom, wi); let m = W.get(ch); roomWallX.get(room).delete(wi);
-  const nat = natAt(room, geom, wi); if (mat === nat) mat = 0; else if (!mat && nat) mat = WALL_GONE;   // (the rock itself again: nothing to keep)
+  const nat = natAt(room, geom, wi); if (mat) mat |= WALL_PUT; else if (nat) mat = WALL_GONE;
   if (mat) { if (!m) W.set(ch, m = new Map()); m.set(wi, mat); _putWall.run(room, wi, mat); _putWallX.run(0, 0, null, room, wi); }
   else if (m && m.delete(wi)) { if (!m.size) W.delete(ch); _delWall.run(room, wi); }
 }
@@ -17560,7 +17564,7 @@ function wallsFor(room, chunks) {
   const W = wallsOf(room), X = roomWallX.get(room), c = [], w = [], st = [], nat = [], g = _genRooms.get(room) || _roomGens.get(room), geom = worldGeom(room);
   // (`nat`: the rock's own wall, a chunk at a time, as runs — [chunk, [material, how many, …]] row by row; `c` is laid over it, 0 = mined)
   if (g && g.natPage) for (const p of chunks) { const N = g.natPage(p | 0, geom), L = []; let v = -1, n = 0, any = 0; for (let i = 0; i < 4096; i++) { const q = N[i] && wallMatOk(N[i]) ? N[i] : 0; if (q === v) { n++; continue; } if (n) L.push(v, n); v = q; n = 1; if (q) any = 1; } if (any) { L.push(v, n); nat.push([p | 0, L]); } }
-  for (const p of chunks) { const m = W.get(p | 0); if (m) for (const [wi, v] of m) { c.push(wi, v === WALL_GONE ? 0 : v); const e = X.size && X.get(wi); if (e) { if (e.w) w.push(wi, e.w, e.p); for (const q of e.st) st.push(...q); } } }
+  for (const p of chunks) { const m = W.get(p | 0); if (m) for (const [wi, v] of m) { c.push(wi, wallSent(v, v === WALL_GONE || v & WALL_PUT ? 0 : natAt(room, geom, wi))); const e = X.size && X.get(wi); if (e) { if (e.w) w.push(wi, e.w, e.p); for (const q of e.st) st.push(...q); } } }
   const out = { c, clear: chunks.slice() }; if (nat.length) out.nat = nat; if (w.length) out.w = w; if (st.length) out.s = st; return out;
 }
 // what may be painted: anything solid you can carry (wood and leaves too) — not a liquid, glass (16, nothing to see behind it yet), a hazard or an object's own cells
@@ -29209,7 +29213,7 @@ io.on('connection', (socket) => {
           let left = ask.filter(i => !wallAt(room, geom, i) && (!wallFrontBlocks(peekCellAt(grid, i)) || wallEdgeOpen(geom, grid, i)));
           for (let go = true; go && left.length;) { go = false; const next = [];   // (one touching only another of this same stroke goes in once that one has)
             for (const i of left) { if (have + pri <= 0) break; if (!wallTouches(room, geom, grid, i)) { next.push(i); continue; }
-              wallSet(room, geom, i, mat); done.push(i, mat); go = true; if (have > 0) { have--; fromMat++; } else { pri--; fromPri++; } }
+              wallSet(room, geom, i, mat); done.push(i, mat | WALL_PUT); go = true; if (have > 0) { have--; fromMat++; } else { pri--; fromPri++; } }
             left = next; }
           if (gated && done.length) { if (fromMat) ledger.spend(key, mat, fromMat); if (fromPri) ledger.grantPrima(key, -fromPri * w); }
         }
@@ -29228,7 +29232,7 @@ io.on('connection', (socket) => {
     }
     if (done.length) socket.to(room).emit('wall-cells', { c: done });
     if (gated && done.length) sendInvSync(socket, room);
-    if (done.length < ask.length * 2) { const c = []; for (const i of ask) c.push(i, wallAt(room, geom, i)); socket.emit('wall-cells', { c }); }
+    if (done.length < ask.length * 2) { const c = []; for (const i of ask) { const m = wallsOf(room).get(wearChunkOf(geom, i)); c.push(i, wallSent((m && m.get(i)) || 0, natAt(room, geom, i))); } socket.emit('wall-cells', { c }); }
   });
   socket.on('terrain-edit', ({ op, x, y, r, mat, shape, hard, keepLiq, hits, editor, skip, thrown }) => {
     // ⚠️ AT THE VERY TOP, BEFORE EVERY GUARD. A trace that sits after the guards cannot tell "the message never
