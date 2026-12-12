@@ -16005,6 +16005,7 @@ function sendChunkContent(sock, room, chunks) {
     if (g && g.backingPage) {
       const bp = new Uint8Array(CHUNK_SIDE * CHUNK_SIDE);
       for (const p of chunks) {
+        const nat = g.natPage && overworldRooms.has(room) ? g.natPage(p, geom) : null;   // (2026-12-13: …and wherever the rock has no wall of its own — the deep layer is seen there)
         bp.fill(0);
         if (!g.backingPage(bp, p, geom)) continue;
         const c0 = ((p / geom.cy) | 0) * CHUNK_SIDE, r0 = (p % geom.cy) * CHUNK_SIDE;
@@ -16013,7 +16014,7 @@ function sendChunkContent(sock, room, chunks) {
             const bv = bp[lr * CHUNK_SIDE + lc];
             if (!bv) continue;
             const i = (c0 + lc) * geom.rows + r0 + lr;
-            if (s.terrain.g(i) === 0) back.push(i, bv);
+            if (s.terrain.g(i) === 0 || (nat && !nat[lr * CHUNK_SIDE + lc])) back.push(i, bv);
           }
       }
     }
@@ -17539,17 +17540,28 @@ function wallsOf(room) {
     if (e.w || e.st) { let st = []; try { st = e.st ? JSON.parse(e.st) : []; } catch (_) {} X.set(e.wi, { w: e.w | 0, p: e.p | 0, st }); } } } catch (e) { console.error('[walls] load', e.message); }
   return W;
 }
-function wallAt(room, geom, wi) { const m = wallsOf(room).get(wearChunkOf(geom, wi)); return (m && m.get(wi)) || 0; }
+// ⭐⭐ (2026-12-13, THE UNDERGROUND WALL — the user: 'the backdrop of underground itself should be destructible background tiles', mining one gives a tile and it is 'treated like normal terrain
+//   otherwise') BEHIND THE GROUND stands the rock it was made of (worldgen2 `natPage`): nothing is kept for it until it is touched. What players changed is in `world_walls`: a material =
+//   painted there, or worn; `WALL_GONE` = mined out of the rock. Behind it the client draws one deep layer nobody can break.
+const WALL_GONE = 255;
+function natAt(room, geom, wi) { const g = _genRooms.get(room) || _roomGens.get(room); if (!g || !g.natPage || !overworldRooms.has(room)) return 0;
+  const c = (wi / geom.rows) | 0, r = wi - c * geom.rows, v = g.natPage(wearChunkOf(geom, wi), geom)[(r & 63) * 64 + (c & 63)]; return v && wallMatOk(v) ? v : 0; }
+function wallAt(room, geom, wi) { const m = wallsOf(room).get(wearChunkOf(geom, wi)), v = m && m.get(wi); return v === WALL_GONE ? 0 : v || natAt(room, geom, wi); }
 function wallSet(room, geom, wi, mat) {   // (mat 0 = gone)
   const W = wallsOf(room), ch = wearChunkOf(geom, wi); let m = W.get(ch); roomWallX.get(room).delete(wi);
-  if (mat) { if (!m) W.set(ch, m = new Map()); m.set(wi, mat); _putWall.run(room, wi, mat); }
+  const nat = natAt(room, geom, wi); if (mat === nat) mat = 0; else if (!mat && nat) mat = WALL_GONE;   // (the rock itself again: nothing to keep)
+  if (mat) { if (!m) W.set(ch, m = new Map()); m.set(wi, mat); _putWall.run(room, wi, mat); _putWallX.run(0, 0, null, room, wi); }
   else if (m && m.delete(wi)) { if (!m.size) W.delete(ch); _delWall.run(room, wi); }
 }
-function wallXPut(room, wi, f) { const X = roomWallX.get(room); let e = X.get(wi); if (!e) X.set(wi, e = { w: 0, p: 0, st: [] }); f(e); _putWallX.run(e.w, e.p, e.st.length ? JSON.stringify(e.st) : null, room, wi); }
+function wallXPut(room, wi, f) { const X = roomWallX.get(room);
+  { const W = wallsOf(room), geom = worldGeom(room), ch = wearChunkOf(geom, wi); let m = W.get(ch); if (!m || !m.has(wi)) { const v = natAt(room, geom, wi); if (!v) return; if (!m) W.set(ch, m = new Map()); m.set(wi, v); _putWall.run(room, wi, v); } }   // (the rock's own wall, damaged: kept from now on)
+  let e = X.get(wi); if (!e) X.set(wi, e = { w: 0, p: 0, st: [] }); f(e); _putWallX.run(e.w, e.p, e.st.length ? JSON.stringify(e.st) : null, room, wi); }
 function wallsFor(room, chunks) {
-  const W = wallsOf(room), X = roomWallX.get(room), c = [], w = [], st = [];
-  for (const p of chunks) { const m = W.get(p | 0); if (m) for (const [wi, v] of m) { c.push(wi, v); const e = X.size && X.get(wi); if (e) { if (e.w) w.push(wi, e.w, e.p); for (const q of e.st) st.push(...q); } } }
-  const out = { c, clear: chunks.slice() }; if (w.length) out.w = w; if (st.length) out.s = st; return out;
+  const W = wallsOf(room), X = roomWallX.get(room), c = [], w = [], st = [], nat = [], g = _genRooms.get(room) || _roomGens.get(room), geom = worldGeom(room);
+  // (`nat`: the rock's own wall, a chunk at a time, as runs — [chunk, [material, how many, …]] row by row; `c` is laid over it, 0 = mined)
+  if (g && g.natPage) for (const p of chunks) { const N = g.natPage(p | 0, geom), L = []; let v = -1, n = 0, any = 0; for (let i = 0; i < 4096; i++) { const q = N[i] && wallMatOk(N[i]) ? N[i] : 0; if (q === v) { n++; continue; } if (n) L.push(v, n); v = q; n = 1; if (q) any = 1; } if (any) { L.push(v, n); nat.push([p | 0, L]); } }
+  for (const p of chunks) { const m = W.get(p | 0); if (m) for (const [wi, v] of m) { c.push(wi, v === WALL_GONE ? 0 : v); const e = X.size && X.get(wi); if (e) { if (e.w) w.push(wi, e.w, e.p); for (const q of e.st) st.push(...q); } } }
+  const out = { c, clear: chunks.slice() }; if (nat.length) out.nat = nat; if (w.length) out.w = w; if (st.length) out.s = st; return out;
 }
 // what may be painted: anything solid you can carry (wood and leaves too) — not a liquid, glass (16, nothing to see behind it yet), a hazard or an object's own cells
 const wallMatOk = (v) => v > 0 && v !== 16 && v !== 17 && !isFluidId(v) && !isBodyId(v) && v < CUSTOM_MAT_MIN;
@@ -29185,6 +29197,7 @@ io.on('connection', (socket) => {
       wallXPut(room, wi, e => { e.st = e.st.filter(v => v[0] !== q[0] && v[0] !== m.d).concat([q]).slice(-16); });
       socket.to(room).emit('wall-cells', Number.isInteger(m.d) ? { s: q, sd: [m.d] } : { s: q }); return;
     }
+    if (m.op === 'ask') { if (!overworldRooms.has(room) || !Array.isArray(m.p)) return; const geom = worldGeom(room), mx = Math.ceil(geom.cols / CHUNK_SIDE) * geom.cy, pa = (peekCells(room) || {}).terrain, L = pa ? [...new Set(m.p.slice(0, 256))].filter(p => Number.isInteger(p) && p >= 0 && p < mx && pa.pageAt(p)) : []; if (L.length) socket.emit('wall-cells', wallsFor(room, L)); return; }   // (the switch that compares them)
     if (!Array.isArray(m.c) || !m.c.length) return;
     const geom = worldGeom(room), N = geom.cols * geom.rows, ask = [...new Set(m.c.slice(0, 64))].filter(v => Number.isInteger(v) && v >= 0 && v < N); if (!ask.length) return;
     const st = peekCells(room), grid = st && st.terrain, done = [], key = playerKeyFor(socket.id), gated = invGatedRoom(room);

@@ -284,19 +284,62 @@ function makeGen2(cfg) {
     const rN = Math.min(CHUNK_SIDE, geom.rows - r0), cN = Math.min(CHUNK_SIDE, geom.cols - c0);
     if (rN <= 0 || cN <= 0) return;
     const col = _colBuf, bcol = _colBack, hcol = _colHost;
-    const back = new Uint8Array(CHUNK_SIDE * CHUNK_SIDE);
+    const back = new Uint8Array(CHUNK_SIDE * CHUNK_SIDE), sol = new Uint8Array(CHUNK_SIDE * CHUNK_SIDE);
     let host = null;
     for (let lc = 0; lc < cN; lc++) {
       bcol.fill(0); hcol.fill(0);
       fillColumn(originCol + c0 + lc, originRow + r0, rN, col, bcol, hcol);
       for (let lr = 0; lr < rN; lr++) {
         const v = col[lr], o = lr * CHUNK_SIDE + lc;
-        if (v) { page[o * stride] = v; if (hpPage) hpPage[o] = STRENGTH[v]; }
+        if (v) { page[o * stride] = v; if (hpPage) hpPage[o] = STRENGTH[v]; if (v === bcol[lr] && !IS_FLUID[v]) sol[o] = 1; }   // (the rock itself, not what grows or was laid in a cave: a giant mushroom is not a wall to measure from)
         back[o] = bcol[lr];
         if (hcol[lr]) (host || (host = new Uint8Array(CHUNK_SIDE * CHUNK_SIDE)))[o] = hcol[lr];
       }
     }
-    _backCacheSet(p, back); _hostCacheSet(p, host);
+    _backCacheSet(p, back); _hostCacheSet(p, host); _solCacheSet(p, sol);
+  }
+  // ⭐⭐ (2026-12-13, THE UNDERGROUND WALL — scratchpad/kickoff_background_painting.md) THE WALL BEHIND THE GROUND as it was made: one material a cell, 0 = none there (the deep layer is
+  //   seen). The uncarved rock (`backingPage`), from `NAT_SKIP` rows under the surface down: behind all solid ground, and in a cave only NEAR the rock — out to 3–6 cells
+  //   (a slow wander), so a wide cavern opens into the dark while a narrow tunnel stays closed in (an opening shorter than five cells is not made at all).
+  //   Page layout as everywhere (row * 64 + column). It GENERATES, never reads the store. Kept: most pages are all rock or all sky and ask nothing of their neighbours; one with a
+  //   cave near its edge needs the ground round it, from the cache, else just that strip generated (the client's own game never asks twice).
+  const NAT_SKIP = 4, NAT_PAD = 12, _solCache = new Map(), _natCache = new Map(), _natNone = new Uint8Array(CHUNK_SIDE * CHUNK_SIDE);   // (NAT_SKIP: the client's `landBand` — its land covers those rows)
+  function _solCacheSet(p, buf) { if (_solCache.size >= BACK_CACHE_MAX) _solCache.delete(_solCache.keys().next().value); _solCache.set(p, buf); }
+  const _natF = (CHUNK_SIDE + 2 * NAT_PAD), _natS = new Uint8Array(_natF * _natF), _natD = new Int16Array(_natF * _natF), _natO = new Int16Array(_natF * _natF), _natCol = new Uint8Array(CHUNK_SIDE), _natBk = new Uint8Array(CHUNK_SIDE);
+  function _natHash(x, y) { let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263) + (seed | 0)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
+  function _natNoise(c, r) { const fx = c / 14, fy = r / 14, x = Math.floor(fx), y = Math.floor(fy), u = fx - x, v = fy - y, a = u * u * (3 - 2 * u), b = v * v * (3 - 2 * v);
+    return (_natHash(x, y) * (1 - a) + _natHash(x + 1, y) * a) * (1 - b) + (_natHash(x, y + 1) * (1 - a) + _natHash(x + 1, y + 1) * a) * b; }
+  // the nearest marked cell, in thirds of a cell, two sweeps (3 straight, 4 across a corner)
+  function _natSweep(D) { const F = _natF;
+    for (let y = 0, i = 0; y < F; y++) for (let x = 0; x < F; x++, i++) { let d = D[i]; if (!d) continue; if (x && D[i - 1] + 3 < d) d = D[i - 1] + 3; if (y) { if (D[i - F] + 3 < d) d = D[i - F] + 3; if (x && D[i - F - 1] + 4 < d) d = D[i - F - 1] + 4; if (x < F - 1 && D[i - F + 1] + 4 < d) d = D[i - F + 1] + 4; } D[i] = d; }
+    for (let y = F - 1, i = F * F - 1; y >= 0; y--) for (let x = F - 1; x >= 0; x--, i--) { let d = D[i]; if (!d) continue; if (x < F - 1 && D[i + 1] + 3 < d) d = D[i + 1] + 3; if (y < F - 1) { if (D[i + F] + 3 < d) d = D[i + F] + 3; if (x < F - 1 && D[i + F + 1] + 4 < d) d = D[i + F + 1] + 4; if (x && D[i + F - 1] + 4 < d) d = D[i + F - 1] + 4; } D[i] = d; } }
+  function natPage(p, geom) {
+    const hit = _natCache.get(p); if (hit) return hit;
+    const N = CHUNK_SIDE, c0 = ((p / geom.cy) | 0) * N, r0 = (p % geom.cy) * N, rN = Math.min(N, geom.rows - r0), cN = Math.min(N, geom.cols - c0); let out = _natNone;
+    if (rN > 0 && cN > 0) {
+      const top = new Int32Array(cN + 2); for (let x = 0; x < cN + 2; x++) top[x] = surfAt(originCol + c0 + x - 1) - originRow;
+      const lim = new Int32Array(N).fill(1 << 30); let any = false; for (let x = 0; x < cN; x++) { lim[x] = Math.min(top[x], top[x + 1], top[x + 2]) + NAT_SKIP - r0; if (lim[x] < rN) any = true; }
+      if (any) {
+        if (!_solCache.has(p) || !_backCache.has(p)) fillPage(new Uint8Array(N * N), null, p, geom);
+        const sol = _solCache.get(p), back = _backCache.get(p); out = new Uint8Array(N * N); let x0 = N, x1 = -1, y0 = N, y1 = -1;
+        for (let y = 0; y < rN; y++) for (let x = 0; x < cN; x++) { if (y < lim[x]) continue; const o = y * N + x; out[o] = back[o]; if (!sol[o]) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } }
+        if (x1 >= x0) {                                        // a cave in it: how far each open cell is from rock
+          const F = _natF, P = NAT_PAD, S = _natS, D = _natD, O = _natO; S.fill(0); for (let y = 0; y < N; y++) S.set(sol.subarray(y * N, y * N + N), (y + P) * F + P);
+          const strip = (x, y, w, h) => {                      // (cells from this page's corner)
+            for (let cx = x; cx < x + w; cx++) { const C0 = c0 + cx; if (C0 < 0 || C0 >= geom.cols) continue; const a = Math.max(0, r0 + y), b = Math.min(geom.rows, r0 + y + h); if (b <= a) continue;
+              const pg = _solCache.get(((C0 >> 6) * geom.cy) + (a >> 6)); if (pg && (a >> 6) === ((b - 1) >> 6)) { for (let r = a; r < b; r++) S[(r - r0 + P) * F + cx + P] = pg[(r & 63) * N + (C0 & 63)]; continue; }
+              _natBk.fill(0); fillColumn(originCol + C0, originRow + a, b - a, _natCol, _natBk); for (let r = a; r < b; r++) { const v = _natCol[r - a]; S[(r - r0 + P) * F + cx + P] = v && v === _natBk[r - a] && !IS_FLUID[v] ? 1 : 0; } } };
+          const L = x0 < P, Rr = x1 >= N - P, U = y0 < P, B = y1 >= N - P;
+          if (U) strip(0, -P, N, P); if (B) strip(0, N, N, P); if (L) strip(-P, 0, P, N); if (Rr) strip(N, 0, P, N);
+          if (U && L) strip(-P, -P, P, P); if (U && Rr) strip(N, -P, P, P); if (B && L) strip(-P, N, P, P); if (B && Rr) strip(N, N, P, P);
+          for (let i = 0; i < F * F; i++) D[i] = S[i] ? 0 : 9999; _natSweep(D);
+          // (…the open middle: further from rock than the wall reaches and two cells more, then grown back by those two — so no slits or specks)
+          for (let y = 0, i = 0; y < F; y++) for (let x = 0; x < F; x++, i++) O[i] = D[i] > 3 * (5 + 3 * _natNoise(originCol + c0 + x - P, originRow + r0 + y - P)) ? 0 : 9999; _natSweep(O);
+          for (let y = 0; y < rN; y++) for (let x = 0; x < cN; x++) { const o = y * N + x; if (!sol[o] && O[(y + P) * F + x + P] <= 6) out[o] = 0; }
+        }
+      }
+    }
+    if (_natCache.size >= BACK_CACHE_MAX * 2) _natCache.delete(_natCache.keys().next().value); _natCache.set(p, out); return out;
   }
   // A page's hosts (Uint8Array(4096), index row * 64 + column) or null when no mineral is in it — from the cache, else generated again (a page restored from
   //   disk, or one that fell out of the cache). It GENERATES, like `backingPage`: it never reads or faults in the store.
@@ -499,7 +542,7 @@ function makeGen2(cfg) {
     // the surface `index.js` actually consumes — measured, not assumed: `fillPage` (3 call sites),
     // `pageEmpty` (1, via `PagedArray.seedEmpty`) and `bandGroundAt` (2, the spawn seam). The rest are here
     // because the probes and previewers need them.
-    fillPage, backingPage, hostPage, pageEmpty, topLimitAt, surfAt, biomeAt, climAt, featAt, lithAt, bandGroundAt, fillColumn, matAt, strengthOf, skyIsles,
+    fillPage, backingPage, hostPage, natPage, pageEmpty, topLimitAt, surfAt, biomeAt, climAt, featAt, lithAt, bandGroundAt, fillColumn, matAt, strengthOf, skyIsles,
     // The region names, so the wire can carry a byte and the client can still say what it means. ONE list, two
     // readers — the rule this whole port exists to keep.
     biomeKeys: BIOME.map(b => b.key), biomeNames: BIOME.map(b => b.name),
