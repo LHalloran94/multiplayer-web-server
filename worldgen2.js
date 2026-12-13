@@ -318,7 +318,7 @@ function makeGen2(cfg) {
     const N = CHUNK_SIDE, c0 = ((p / geom.cy) | 0) * N, r0 = (p % geom.cy) * N, rN = Math.min(N, geom.rows - r0), cN = Math.min(N, geom.cols - c0); let out = _natNone;
     if (rN > 0 && cN > 0) {
       const top = new Int32Array(cN + 2); for (let x = 0; x < cN + 2; x++) top[x] = surfAt(originCol + c0 + x - 1) - originRow;
-      const lim = new Int32Array(N).fill(1 << 30); let any = false; for (let x = 0; x < cN; x++) { lim[x] = Math.min(top[x], top[x + 1], top[x + 2]) + NAT_SKIP - r0; if (lim[x] < rN) any = true; }
+      const lim = new Int32Array(N).fill(1 << 30); let any = false; for (let x = 0; x < cN; x++) { lim[x] = Math.max(top[x + 1], Math.min(top[x], top[x + 1], top[x + 2]) + NAT_SKIP) - r0;   /* (2026-12-14: never above this column's OWN ground: beside a steep step, or in a narrow dip, a strip of wall stood in the open) */  if (lim[x] < rN) any = true; }
       if (any) {
         if (!_solCache.has(p) || !_backCache.has(p)) fillPage(new Uint8Array(N * N), null, p, geom);
         const sol = _solCache.get(p), back = _backCache.get(p); out = new Uint8Array(N * N); let x0 = N, x1 = -1, y0 = N, y1 = -1;
