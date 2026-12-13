@@ -16261,6 +16261,7 @@ const CELL_WIRE = {
   'liquid-fx':         () => 2,
   // [i, repId, flags, mask, ...one amount per set rank bit] — see the WIRE comment in fineLiquidTickRoom.
   'liquid-fine-cells': (a, k) => { let n = 0, m = a[k + 3]; while (m) { n += m & 1; m >>= 1; } return 4 + n + ((a[k + 2] & 0x20) ? 1 : 0) + ((a[k + 2] & 0x10) ? 1 : 0) + ((a[k + 2] & 0x08) ? 1 : 0); },   // (0x20: + the floor flow · 0x10: + the sideways flow in · 0x08: + a body's share, 2026-11-11 — 🟥 left out at first, the walk misread every record after it and the server HUNG)
+  'behind-fall':       () => 4,     // [cell, how much went over, rank, how much it held] (16zzg)
   'fire-cells':        () => 2,     // [cell, 1 = alight | 0 = out, …]
   'fire-embers':       () => 7,     // [launch cell, vx×100, vy×100, flight ticks, landing cell | -1, smoulder ticks, phase, …]
 };
@@ -17642,7 +17643,7 @@ function behindWake(room, c0, r0, c1, r1) { if (!liquidCfg.behind || !behindOn(r
 function natFluid(B, i) { let v = B.nat.get(i); if (v !== undefined) return v; const c = (i / B.geom.rows) | 0; B.one[0] = 0; B.gen.fillColumn(B.oc + c, B.orow + i - c * B.geom.rows, 1, B.one); v = isFluidId(B.one[0]) ? B.one[0] : 0; if (B.nat.size > 20000) B.nat.clear(); B.nat.set(i, v); return v; }
 function behindTick(room) {
   const st = peekCells(room), grid = st && st.terrain; if (!grid) return; const B = behindOf(room); if (!B) return; ensureFineArrays(room, 1);
-  const amt = st.fineAmt, tot = st.fineTotal, act = fineSet(room), G = B.geom, ROWS = G.rows, cap = LIQUID_MAX, W = wallsOf(room), led = srcLedger(room), sunk = sinkLedger(room), touched = new Set(), rate = Math.max(1, Math.round(cap * (liquidCfg.behindRate | 0 || 1) / 24)), OCC = st.liqOcc;
+  const amt = st.fineAmt, tot = st.fineTotal, act = fineSet(room), G = B.geom, ROWS = G.rows, cap = LIQUID_MAX, W = wallsOf(room), led = srcLedger(room), sunk = sinkLedger(room), touched = new Set(), fell = [], rate = Math.max(1, Math.round(cap * (liquidCfg.behindRate | 0 || 1) / 24)), OCC = st.liqOcc;
   const wedge = liquidCfg.slopeWedges && liquidCfg.slopeHold && _SLOPE, capOf = (i) => { let k = cap; if (wedge) { const b = slopeWedgePage(room, st, grid.pageOfCell(i)); if (b) { const v = b[((i & 63) << 6) | (((i / ROWS) | 0) & 63)]; if (v >= 128) k = Math.max(1, Math.round(cap * WEDGE_OPEN[v])); } } if (OCC) { const o = OCC.get(i); if (o) k = Math.max(1, Math.round(k * (1 - o))); } return k; };
   // (2026-12-14, play 9, the user: 'falling water should not change what plane it is in') RESTING = on something: every cell under it down to rock (40 at most) nine tenths full. Falling water stays in front until it lands
   const rests = (i, r) => { for (let n = 1; n <= 40 && r + n < ROWS; n++) { const j = i + n, v = peekCellAt(grid, j); if (v < 0 || (v && !isFluidId(v))) return true; if (tot.g(j) * 10 < capOf(j) * 9) return false; } return true; };
@@ -17661,7 +17662,7 @@ function behindTick(room) {
     } else {
       if (!rests(i, r)) { if (keep) B.q.add(i); return; }   /* (nothing to rest on: it falls first) */
       if (!P && natFluid(B, i)) return;
-      let a = Math.min(L - want, P ? Math.max(rate, (L - want + 1) >> 1) : rate), n = a; const wp = amt.wp(i); for (let q = LIQ_T - 1; q >= 0 && n > 0; q--) { const d = Math.min(wp[o + q], n); if (d) { wp[o + q] -= d; n -= d; sunk[q] += d; } } a -= n; tot.s(i, L - a); if (P && !P.wide) P.flow -= a; behindStat.gone += a;
+      let a = Math.min(L - want, P ? Math.max(rate, (L - want + 1) >> 1) : rate), n = a; const wp = amt.wp(i); for (let q = LIQ_T - 1; q >= 0 && n > 0; q--) { const d = Math.min(wp[o + q], n); if (d) { wp[o + q] -= d; n -= d; sunk[q] += d; } } a -= n; tot.s(i, L - a); if (P && !P.wide) P.flow -= a; behindStat.gone += a; if (a > 0 && (P ? P.y + P.off : behindSurf(B, c)) - r > 1.5) fell.push(i, a, v ? LIQ_RANK[v] : 4, L);
     }
     fineSyncGrid(room, i); touched.add(i); act.add(i); fineWakeAround(room, i); B.q.add(i);
   };
@@ -17677,6 +17678,7 @@ function behindTick(room) {
     if (Math.floor(was * cap) !== Math.floor(P.off * cap)) { io.to(room).emit('world-pool', poolWire(P)); const r = Math.floor(P.y + Math.min(was, P.off)), r1 = Math.floor(P.y + Math.max(was, P.off)); behindWake(room, P.a - 64, r - 1, P.b + 64, r1 + 1); } }
   if (B.dirty.size && Date.now() - B.savedAt > 5000) { B.savedAt = Date.now(); for (const P of B.dirty) _putPool.run(room, P.a, P.off); B.dirty.clear(); }
   if (touched.size) emitFineCells(room, Array.from(touched));
+  if (fell.length) wireFanout(room, 'behind-fall', { n: liquidTickCount >> 1, cells: fell });   // (play 10) what went over the edge, cell by cell: the page lets just that much fall from just there (16zzg `drainDraw`)
 }
 liqBehind = () => { if (liquidTickCount & 1) return; const t = performance.now(); for (const room of overworldRooms) if (behindOn(room)) behindTick(room); const d = performance.now() - t; behindStat.ms = +(behindStat.ms * 0.95 + d * 0.05).toFixed(3); if (d > behindStat.msMax) behindStat.msMax = +d.toFixed(2); };
 // ⭐⭐ (2026-10-31, THE NOTCH ROUND 3 — scratchpad/kickoff_notch_3.md) THE AXE'S STROKES. A chop leaves one short cut where the head met the wood (the client's
