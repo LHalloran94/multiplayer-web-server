@@ -10635,7 +10635,7 @@ function onChunkFault(room, p) {
   if (rec.gen) {
     // …and the moment it actually happens: this chunk is coming back from the SEED, not from anything stored.
     if (worldTrace()) console.log(`[trace] chunk ${p} faulted back in FROM THE SEED (it was thrown away as unchanged)`);
-    chunksOf(room).evicted[p] = 0; rec.gen = 0; queuePowderReseed(room, p); return true;
+    chunksOf(room).evicted[p] = 0; rec.gen = 0; queuePowderReseed(room, p); queueGenLiquid(room, p); return true;   // (its water too, before it is read out: see genSeedFn)
   }
   return false;
 }
@@ -19137,7 +19137,10 @@ function genSeedFn(field, room) {
     // terrain afterwards would resurrect a lake that had since drained, clobbering the restored state.
     // `evicted[p]` is precisely the "this is a restore, not a birth" flag.
     const _ch = chunksOf(room);
-    if (!_ch.evicted[p] && !_ch.peek(p).restoring) _genPending.add(room + GEN_SEP + p);
+    // 🟥 (2026-12-14, the user: natural water missing in square patches) ONLY THE GROUND'S PAGE QUEUES IT. `terrainHp` is seeded here too, and for a chunk thrown away as unchanged and built again it was the ONLY one
+    //   that did: the ground's page came back with `evicted` still set, the hp's after it was cleared — and the hp is first read in `sendChunkContent`'s READOUT, after its `drainGenLiquid`. So the client was sent a
+    //   lake with no water, the water was seeded a tick later, and settled water never announces itself: dry until the chunk happened to be sent again. Now `onChunkFault` queues it.
+    if (field === 'terrain' && !_ch.evicted[p] && !_ch.peek(p).restoring) _genPending.add(room + GEN_SEP + p);
   };
 }
 // ══════════════════════════════════════════════════════════════════════════════════════════════════════════════
