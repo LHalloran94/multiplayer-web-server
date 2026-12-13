@@ -17593,14 +17593,14 @@ function wallTouches(room, geom, grid, wi) {
 // ⭐⭐ (2026-12-14, LIQUIDS AND THE BACKGROUND, the rules, agreed with the user — scratchpad/kickoff_liquids_recess.md) WHAT IS BEHIND THE WATER. A cell is OPEN BEHIND when it is over the natural ground line of its
 //   column (`surfAt`: the world's own, so digging does not move it) and no wall is painted there; below that line there is always rock behind. Open behind:
 //   · in a NATURAL POOL (the sea, a lake: a run of columns whose ground lies under its level — a fact of the world, whether or not any water is in it) the cell fills from behind up to the pool's level, and gives
-//     back what stands over it. A pool drawn going back without an end (wider than 320 columns) is endless; a narrower one holds what it looks as if it holds (its width × nine tenths of that going back), so
-//     its level sinks as it is emptied and rises as it is poured into (`off`, saved), up to its lowest bank
+//     back what stands over it. A pool holds what it looks as if it holds (`poolAt`: its width with what joins it behind, its depth, how far back it goes), past `POOL_BIG` endless; so
+//     a smaller one's level sinks as it is emptied and rises as it is poured into (`off`, saved), up to its lowest bank
 //   · a liquid the world itself put there without being such a pool (lava in a crater) stays
 //   · anything else resting there runs away behind the land, `behindRate` a time, until none is left (what is falling falls first). The page draws it running down (16zzg)
 //   Walls painted behind = none of this. PROCESSOR: the awake cells, those beside an edit, and a slow walk over what is loaded (so water that was standing asleep goes too); it never makes world.
 db.exec(`CREATE TABLE IF NOT EXISTS world_pools (room TEXT NOT NULL, a INTEGER NOT NULL, off REAL NOT NULL, PRIMARY KEY (room, a)) WITHOUT ROWID`);
 const _getPools = db.prepare('SELECT a, off FROM world_pools WHERE room = ?'), _putPool = db.prepare('INSERT INTO world_pools (room, a, off) VALUES (?, ?, ?) ON CONFLICT(room, a) DO UPDATE SET off=excluded.off');
-const POOL_WIDE = 320, behindRooms = new Map(), behindStat = { looked: 0, gone: 0, filled: 0, ms: 0, msMax: 0 };
+const POOL_BIG = 5e6, behindRooms = new Map(), behindStat = { looked: 0, gone: 0, filled: 0, ms: 0, msMax: 0 };
 const behindOn = (room) => liquidCfg.behind > 1 || (liquidCfg.behind === 1 && room === OVERWORLD_TEST_ROOM);
 function behindOf(room) {
   let B = behindRooms.get(room); if (B) return B; if (!overworldRooms.has(room)) return null;
@@ -17613,15 +17613,28 @@ function behindOf(room) {
 const behindSurf = (B, c) => { const v = B.su[c]; return v >= 0 ? v : (B.su[c] = Math.max(0, Math.min(B.geom.rows, (B.gen.surfAt(B.oc + c) | 0) - B.orow))); };
 // the row a column's own water stands at (the sea, or its lake), or 1e9: none, its ground is over it
 function natWaterRow(B, c) { const g = behindSurf(B, c), lv = B.gen.C.lakeLevelAt(B.oc + c); let y = g > B.sea ? B.sea : 1e9; if (lv > -1e8) y = Math.min(y, Math.ceil(B.gen.C.seaRow - lv) - B.orow); return g > y ? y : 1e9; }
+// the ground line evened out, 25 columns each way: what the land behind follows (the page's own bed, 16zzg `gs`)
+const behindEven = (B, c) => { let t = 0; for (let d = -25; d <= 25; d++) t += behindSurf(B, Math.max(0, Math.min(B.geom.cols - 1, c + d))); return t / 51; };
+// ⭐ (2026-12-14, play 9, the user: width alone 'ignores the background depth', and 'there are bodies of water which are interrupted in the foreground, but which connect up in the background') A POOL AS IT IS DRAWN: land standing
+//   out of the water in front is part of it where the land BEHIND it (`behindEven`) lies under the water, so the water goes round it; it goes back nine tenths of that whole width, its bed rising to the far bank as the page
+//   draws it. `hist[d]`: how many cells of water a row holds `d` rows down. Endless = more than `POOL_BIG` cells in all, width, depth and how far back together
 function poolAt(B, c) {   // → its pool { a, b, y, off, … } or null
   const k = B.px[c]; if (k) return k < 0 ? null : B.pools[k - 1];
   const y = natWaterRow(B, c); if (y > 1e8) { B.px[c] = -1; return null; }
-  let a = c, b = c; while (a > 0 && b - a <= POOL_WIDE && natWaterRow(B, a - 1) === y) a--; while (b < B.geom.cols - 1 && b - a <= POOL_WIDE && natWaterRow(B, b + 1) === y) b++;
-  if (b - a + 1 > POOL_WIDE) { let k = B.wide.get(y); if (!k) { B.pools.push({ y, off: 0, wide: true }); B.wide.set(y, k = B.pools.length); } for (let x = a; x <= b; x++) B.px[x] = k; return B.pools[k - 1]; }
-  const w = b - a + 1, P = { a, b, y, off: 0, wide: false, area: w * Math.max(6, w * 0.9), deep: 0, lip: 0, flow: 0 }; B.pools.push(P); const id = B.pools.length; for (let x = a; x <= b; x++) { B.px[x] = id; P.deep = Math.max(P.deep, behindSurf(B, x) - y); }
+  let a = c, b = c, sum = Math.max(0, behindEven(B, c) - y), big = false;
+  for (const d of [-1, 1]) for (let x = c + d; x >= 0 && x < B.geom.cols && !big; x += d) {
+    const q = B.px[x]; if (q > 0 && B.pools[q - 1].wide && B.pools[q - 1].y === y) { big = true; break; }
+    const e = behindEven(B, x) - y, w = natWaterRow(B, x); if (w !== y && (w < 1e8 || e <= 1)) break;
+    sum += Math.max(0, e); if (w === y) { if (d < 0) a = x; else b = x; } const n = b - a + 1; if (n > 6000 || 0.65 * n * sum > POOL_BIG) big = true; }
+  if (big) { let k = B.wide.get(y); if (!k) { B.pools.push({ y, off: 0, wide: true }); B.wide.set(y, k = B.pools.length); } for (let x = a; x <= b; x++) B.px[x] = k; return B.pools[k - 1]; }
+  const w = b - a + 1, Z = Math.max(6, w * 0.9), P = { a, b, y, off: 0, wide: false, hist: [], deep: 0, lip: 0, flow: 0 }; B.pools.push(P); const id = B.pools.length, H = P.hist;
+  const put = (h, n) => { P.deep = Math.max(P.deep, h); for (let d = 0; d < h; d++) H[d] = (H[d] || 0) + n * Math.min(1, h - d); };
+  for (let x = a; x <= b; x++) { B.px[x] = id; const g = behindSurf(B, x) - y, e = behindEven(B, x) - y; if (g > 0) put(g, 1);
+    for (let j = 0; j < 8; j++) { const u = (j + 0.5) / 8, v = Math.max(0, Math.min(1, (u * Z - 2) / 20)), h = (g + (e - g) * v * v * (3 - 2 * v)) * Math.pow(1 - u * u, 0.7); if (h > 0) put(h, Z / 8); } }
   let lip = 0; for (const d of [-1, 1]) { let top = y; for (let x = d < 0 ? a - 1 : b + 1, n = 0; n < 64 && x >= 0 && x < B.geom.cols; n++, x += d) { const g = behindSurf(B, x); if (g > top) break; top = g; if (!B.px[x] || B.px[x] < 0) B.px[x] = id; } lip = Math.max(lip, top); }
   P.lip = Math.max(0, y - lip); P.off = Math.max(-P.lip, Math.min(P.deep, B.saved.get(a) || 0)); return P;
 }
+const poolArea = (P) => Math.max(8, P.hist[Math.max(0, Math.floor(P.off))] || 0);   // how many cells a row of it holds where its level stands now
 const poolWire = (P) => [P.a, P.b - P.a + 1, P.y, +P.off.toFixed(3)];
 function behindWake(room, c0, r0, c1, r1) { if (!liquidCfg.behind || !behindOn(room)) return; const B = behindOf(room); if (!B) return; const G = B.geom;
   for (let c = Math.max(0, c0); c <= Math.min(G.cols - 1, c1); c++) { const g = Math.min(G.rows - 1, r1, behindSurf(B, c) - 1); for (let r = Math.max(0, r0); r <= g; r++) B.q.add(c * G.rows + r); } }
@@ -17631,6 +17644,8 @@ function behindTick(room) {
   const st = peekCells(room), grid = st && st.terrain; if (!grid) return; const B = behindOf(room); if (!B) return; ensureFineArrays(room, 1);
   const amt = st.fineAmt, tot = st.fineTotal, act = fineSet(room), G = B.geom, ROWS = G.rows, cap = LIQUID_MAX, W = wallsOf(room), led = srcLedger(room), sunk = sinkLedger(room), touched = new Set(), rate = Math.max(1, Math.round(cap * (liquidCfg.behindRate | 0 || 1) / 24)), OCC = st.liqOcc;
   const wedge = liquidCfg.slopeWedges && liquidCfg.slopeHold && _SLOPE, capOf = (i) => { let k = cap; if (wedge) { const b = slopeWedgePage(room, st, grid.pageOfCell(i)); if (b) { const v = b[((i & 63) << 6) | (((i / ROWS) | 0) & 63)]; if (v >= 128) k = Math.max(1, Math.round(cap * WEDGE_OPEN[v])); } } if (OCC) { const o = OCC.get(i); if (o) k = Math.max(1, Math.round(k * (1 - o))); } return k; };
+  // (2026-12-14, play 9, the user: 'falling water should not change what plane it is in') RESTING = on something: every cell under it down to rock (40 at most) nine tenths full. Falling water stays in front until it lands
+  const rests = (i, r) => { for (let n = 1; n <= 40 && r + n < ROWS; n++) { const j = i + n, v = peekCellAt(grid, j); if (v < 0 || (v && !isFluidId(v))) return true; if (tot.g(j) * 10 < capOf(j) * 9) return false; } return true; };
   const look = (i, keep) => {
     const c = (i / ROWS) | 0, r = i - c * ROWS; if (c >= G.cols || r >= behindSurf(B, c)) return; const v = peekCellAt(grid, i); if (v < 0 || (v && !isFluidId(v))) return;
     if (touched.has(i)) return; const L = tot.g(i); if (v && L <= 0) return;   /* (once a time, whichever list it came from · a liquid of the world's own not set going yet) */
@@ -17644,7 +17659,7 @@ function behindTick(room) {
       if (R < 0) { const f = natFluid(B, i); R = f && LIQ_RANK[f] !== undefined ? LIQ_RANK[f] : 4; } if (R === 0) return;   /* (lava does not well up) */
       const a = Math.min(want - L, Math.max(1, cap >> 2)); p[o + R] += a; tot.s(i, L + a); led[R] += a; if (!P.wide) P.flow += a; behindStat.filled += a;
     } else {
-      const j = i + 1, v1 = r + 1 < ROWS ? peekCellAt(grid, j) : 1; if (v1 >= 0 && (!v1 || isFluidId(v1)) && tot.g(j) * 2 < capOf(j)) { if (keep) B.q.add(i); return; }   /* (nothing to rest on: it falls first) */
+      if (!rests(i, r)) { if (keep) B.q.add(i); return; }   /* (nothing to rest on: it falls first) */
       if (!P && natFluid(B, i)) return;
       let a = Math.min(L - want, P ? Math.max(rate, (L - want + 1) >> 1) : rate), n = a; const wp = amt.wp(i); for (let q = LIQ_T - 1; q >= 0 && n > 0; q--) { const d = Math.min(wp[o + q], n); if (d) { wp[o + q] -= d; n -= d; sunk[q] += d; } } a -= n; tot.s(i, L - a); if (P && !P.wide) P.flow -= a; behindStat.gone += a;
     }
@@ -17658,7 +17673,7 @@ function behindTick(room) {
     for (let x = 0; x < 64 && c0 + x < G.cols; x++) { const c = c0 + x, g = Math.min(64, behindSurf(B, c) - r0); if (g <= 0) continue; const P = poolAt(B, c); if (!P && !hasL) continue; const from = P ? Math.max(0, Math.floor(P.y + P.off) - r0) : 64;
       for (let y = 0; y < g; y++) { const v = a[(y << 6) | x]; if (v ? isFluidId(v) : y >= from) look(c * ROWS + r0 + y, false); } } }
   // …a pool's level after what it gave and took: told to the page, and its surface looked at again
-  if (B.n++ % 4 === 0) for (const P of B.pools) if (!P.wide && P.flow) { const was = P.off; P.off = Math.max(-P.lip, Math.min(P.deep, P.off + P.flow / cap / P.area)); P.flow = 0; if (P.off === was) continue; B.dirty.add(P);
+  if (B.n++ % 4 === 0) for (const P of B.pools) if (!P.wide && P.flow) { const was = P.off; P.off = Math.max(-P.lip, Math.min(P.deep, P.off + P.flow / cap / poolArea(P))); P.flow = 0; if (P.off === was) continue; B.dirty.add(P);
     if (Math.floor(was * cap) !== Math.floor(P.off * cap)) { io.to(room).emit('world-pool', poolWire(P)); const r = Math.floor(P.y + Math.min(was, P.off)), r1 = Math.floor(P.y + Math.max(was, P.off)); behindWake(room, P.a - 64, r - 1, P.b + 64, r1 + 1); } }
   if (B.dirty.size && Date.now() - B.savedAt > 5000) { B.savedAt = Date.now(); for (const P of B.dirty) _putPool.run(room, P.a, P.off); B.dirty.clear(); }
   if (touched.size) emitFineCells(room, Array.from(touched));
