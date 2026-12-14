@@ -29326,6 +29326,14 @@ io.on('connection', (socket) => {
   //   then Prima, 'terrain-edit'); taken down, each cell gives its block back: into the pouch (`undo`), one pile (`pile`, by hand), or a pick-up a cell (a tool).
   //   (round 2: a tool treats it as it treats the ground) { op: 'wear', c: [cell, wear, where struck, …] } · { op: 'stroke', a: an axe's stroke, d: the one it replaced } — kept
   //   on the cell, relayed, gone with it. A take with `load` = onto a spade: nothing given here ('spade-throw' lays it down, as a scoop of the ground).
+  // (2026-12-15) the layers under the columns the client's background in blocks stands on (generator `layerBlock`), 64 columns a message, one at a time with a breath between (each ~6 ms the first time). Asked for by the client, only with that background on
+  let layQ = [], layT = null;
+  socket.on('layers-ask', (m) => {
+    const room = currentAvatarRoom, gen = room && _roomGens.get(room); if (!gen || typeof gen.layerBlock !== 'function' || !m || !Array.isArray(m.b)) return; const mx = Math.ceil(worldGeom(room).cols / CHUNK_SIDE);
+    layQ = [...new Set(m.b.slice(0, 96))].filter(b => Number.isInteger(b) && b >= 0 && b < mx); if (layT) return;
+    const step = () => { layT = null; const b = layQ.shift(); if (b == null || !socket.connected || currentAvatarRoom !== room) return; try { const s = new Array(CHUNK_SIDE); for (let x = 0; x < CHUNK_SIDE; x++) s[x] = gen.surfAt((gen.originCol | 0) + b * CHUNK_SIDE + x) - (gen.originRow | 0); socket.emit('world-layers', { b, s, d: gen.layerBlock(b) }); } catch (e) { console.error('layers', e && e.message); } if (layQ.length) layT = setTimeout(step, 15); };
+    layT = setTimeout(step, 0);
+  });
   socket.on('wall-edit', (m) => {
     const room = currentAvatarRoom; if (!room || !m) return;
     if (m.op === 'wear' || m.op === 'stroke') {

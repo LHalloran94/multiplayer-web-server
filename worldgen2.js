@@ -437,6 +437,16 @@ function makeGen2(cfg) {
   // sample, so this is a lookup and not a computation, and it rides the memoised column cache like `surfAt`.
   // ⚠️ A REGION IS DRESSING, NOT FORM. It says what covers the ground, never what shape the ground is — so it is
   // exactly the right thing to hang a BACKDROP off, and exactly the wrong thing to hang terrain off.
+  // ⭐ (2026-12-15, THE BACKGROUND IN BLOCKS: client 16zzh) WHAT LIES UNDER EACH COLUMN, from its surface down `LAY_D` rows, as it was made: its cover, soil, clay, gravel and rocks, no ore (the rock it lies in) and
+  //   nothing carved out. 64 columns at a time (`b` = room column / 64), as text: for each column its runs [how many][material, rows]…, or 255 = as the column before it. The client makes the ground behind
+  //   out of these, so it is the ground in front by construction. It generates (~6 ms), never reads the store; kept
+  const LAY_D = 48, _layCache = new Map(), _layA = new Uint8Array(LAY_D), _layB = new Uint8Array(LAY_D), _layH = new Uint8Array(LAY_D);
+  function layerBlock(b) {
+    const hit = _layCache.get(b); if (hit) return hit; const out = []; let prev = '';
+    for (let x = 0; x < CHUNK_SIDE; x++) { const c = originCol + b * CHUNK_SIDE + x; _layB.fill(0); _layH.fill(0); fillColumn(c, surfAt(c), LAY_D, _layA, _layB, _layH); const R = []; let last = 0;
+      for (let k = 0; k < LAY_D; k++) { let v = _layH[k] || _layB[k]; if (!v || IS_FLUID[v]) v = last; last = v; if (R.length && (R[R.length - 2] === v || !R[R.length - 2])) { R[R.length - 2] = v; R[R.length - 1]++; } else R.push(v, 1); }
+      const t = R.join(); if (t === prev) out.push(255); else out.push(R.length >> 1, ...R); prev = t; }
+    const s = Buffer.from(out).toString('base64'); if (_layCache.size >= 1024) _layCache.delete(_layCache.keys().next().value); _layCache.set(b, s); return s; }
   function biomeAt(c) { const gi = columnInfo(W, C, c).sample; return (W.biome && gi >= 0) ? (W.biome[gi] | 0) : 0; }
   // (2026-12-07, THE BACKDROP round 6) A COLUMN'S CLIMATE AND WHAT COVERS IT, for the land out to the horizon behind the world: the client
   //   dresses that land by the same rules as `dress` (snow line and tree line from the temperature, the cover from the climate), so the
@@ -545,7 +555,7 @@ function makeGen2(cfg) {
     // the surface `index.js` actually consumes — measured, not assumed: `fillPage` (3 call sites),
     // `pageEmpty` (1, via `PagedArray.seedEmpty`) and `bandGroundAt` (2, the spawn seam). The rest are here
     // because the probes and previewers need them.
-    fillPage, backingPage, hostPage, natPage, fluidPage, pageEmpty, topLimitAt, surfAt, biomeAt, climAt, featAt, lithAt, bandGroundAt, fillColumn, matAt, strengthOf, skyIsles,
+    fillPage, backingPage, hostPage, natPage, fluidPage, pageEmpty, topLimitAt, surfAt, layerBlock, biomeAt, climAt, featAt, lithAt, bandGroundAt, fillColumn, matAt, strengthOf, skyIsles,
     // The region names, so the wire can carry a byte and the client can still say what it means. ONE list, two
     // readers — the rule this whole port exists to keep.
     biomeKeys: BIOME.map(b => b.key), biomeNames: BIOME.map(b => b.name),
