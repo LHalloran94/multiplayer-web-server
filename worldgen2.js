@@ -272,7 +272,7 @@ function makeGen2(cfg) {
   }
   // ⭐ (2026-10-30, the ore look) …and each page's HOSTS: for a cell a mineral took, the rock it took it from (the spike's `outHost`) — the rock the client
   //   draws that ore's flecks in. Made in the same pass, kept the same way; `null` for a page with no mineral in it (most of them).
-  const _hostCache = new Map();                    // page → Uint8Array(4096) | null
+  const _fluCache = new Map(), _hostCache = new Map();                    // page → Uint8Array(4096) | null
   function _hostCacheSet(p, buf) {
     if (_hostCache.size >= BACK_CACHE_MAX) { const k = _hostCache.keys().next().value; _hostCache.delete(k); }
     _hostCache.set(p, buf);
@@ -285,18 +285,19 @@ function makeGen2(cfg) {
     if (rN <= 0 || cN <= 0) return;
     const col = _colBuf, bcol = _colBack, hcol = _colHost;
     const back = new Uint8Array(CHUNK_SIDE * CHUNK_SIDE), sol = new Uint8Array(CHUNK_SIDE * CHUNK_SIDE);
-    let host = null;
+    let host = null, flu = null;
     for (let lc = 0; lc < cN; lc++) {
       bcol.fill(0); hcol.fill(0);
       fillColumn(originCol + c0 + lc, originRow + r0, rN, col, bcol, hcol);
       for (let lr = 0; lr < rN; lr++) {
         const v = col[lr], o = lr * CHUNK_SIDE + lc;
         if (v) { page[o * stride] = v; if (hpPage) hpPage[o] = STRENGTH[v]; if (v === bcol[lr] && !IS_FLUID[v]) sol[o] = 1; }   // (the rock itself, not what grows or was laid in a cave: a giant mushroom is not a wall to measure from)
+        if (IS_FLUID[v]) (flu || (flu = new Uint8Array(CHUNK_SIDE * CHUNK_SIDE)))[o] = v;   // (2026-12-14, the space behind: `fluidPage`)
         back[o] = bcol[lr];
         if (hcol[lr]) (host || (host = new Uint8Array(CHUNK_SIDE * CHUNK_SIDE)))[o] = hcol[lr];
       }
     }
-    _backCacheSet(p, back); _hostCacheSet(p, host); _solCacheSet(p, sol);
+    _backCacheSet(p, back); _hostCacheSet(p, host); _solCacheSet(p, sol); if (_fluCache.size >= BACK_CACHE_MAX * 4) _fluCache.delete(_fluCache.keys().next().value); _fluCache.set(p, flu);
   }
   // ⭐⭐ (2026-12-13, THE UNDERGROUND WALL — scratchpad/kickoff_background_painting.md) THE WALL BEHIND THE GROUND as it was made: one material a cell, 0 = none there (the deep layer is
   //   seen). The uncarved rock (`backingPage`), from `NAT_SKIP` rows under the surface down: behind all solid ground, and in a cave only NEAR the rock — out to 3–6 cells
@@ -343,6 +344,8 @@ function makeGen2(cfg) {
   }
   // A page's hosts (Uint8Array(4096), index row * 64 + column) or null when no mineral is in it — from the cache, else generated again (a page restored from
   //   disk, or one that fell out of the cache). It GENERATES, like `backingPage`: it never reads or faults in the store.
+  // (2026-12-14, THE SPACE BEHIND: server/behind-water.js) the liquid the world itself put in a page, by material, or null: none. Kept as the rest; it generates, never reads the store
+  function fluidPage(p, geom) { if (!_fluCache.has(p)) fillPage(new Uint8Array(CHUNK_SIDE * CHUNK_SIDE), null, p, geom); return _fluCache.get(p) || null; }
   function hostPage(p, geom) {
     if (_hostCache.has(p)) return _hostCache.get(p);
     const c0 = ((p / geom.cy) | 0) * CHUNK_SIDE, r0 = (p % geom.cy) * CHUNK_SIDE;
@@ -542,7 +545,7 @@ function makeGen2(cfg) {
     // the surface `index.js` actually consumes — measured, not assumed: `fillPage` (3 call sites),
     // `pageEmpty` (1, via `PagedArray.seedEmpty`) and `bandGroundAt` (2, the spawn seam). The rest are here
     // because the probes and previewers need them.
-    fillPage, backingPage, hostPage, natPage, pageEmpty, topLimitAt, surfAt, biomeAt, climAt, featAt, lithAt, bandGroundAt, fillColumn, matAt, strengthOf, skyIsles,
+    fillPage, backingPage, hostPage, natPage, fluidPage, pageEmpty, topLimitAt, surfAt, biomeAt, climAt, featAt, lithAt, bandGroundAt, fillColumn, matAt, strengthOf, skyIsles,
     // The region names, so the wire can carry a byte and the client can still say what it means. ONE list, two
     // readers — the rule this whole port exists to keep.
     biomeKeys: BIOME.map(b => b.key), biomeNames: BIOME.map(b => b.name),

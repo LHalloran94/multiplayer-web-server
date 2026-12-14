@@ -22,6 +22,7 @@ const DOMAINS = require('./domains');   // Phase 6 inc 6: which column of the Ov
 const LEDGER = require('./ledger');     // the Prima economy: what each player carries, held HERE and not in a browser
 const ITEMS = require('./items');       // what an item IS (a kind + a count, like a material) — the only copy of the table
 const SLOPE = require('./slope');       // (2026-11-08, liquid on slopes) the slope rule — shared with the client as MWSlope
+const { BehindWater } = require('./behind-water');   // (2026-12-14) the water behind, where the background is missing under the ground
 const WOOD = require('./wood');         // (2026-10-31, the notch round 3) the axe's line rule — shared with the client as MWWood
 const SPELLS = require('./spells');     // the spell table: inputs, cooldowns, what each catalyst changes (shared with the client as MWSpells) — magic step 1
 const HELD = require('./held');         // what each thing you can hold in your hand is and does, by its look (shared with the client as MWHeld)
@@ -16033,6 +16034,8 @@ function sendChunkContent(sock, room, chunks) {
   }
   // (2026-12-12) …and the walls painted behind them (`wallsFor`)
   if (overworldRooms.has(room)) sock.emit('wall-cells', wallsFor(room, chunks));
+  // (2026-12-14) …and the water behind, where there is room for it (`behindSpace`)
+  if (liquidCfg.behind && behindOn(room)) { const B = behindOf(room); if (B) sock.emit('behind-water', { cells: behindSpace(room, B).forChunks(chunks), clear: chunks.slice() }); }
   // (2026-10-29) …and a tool's wear on these chunks' cells (`wearFor`), after their terrain, which it needs to land on
   { const _wr = wearFor(room, chunks, s.terrain); if (_wr) sock.emit('terrain-wear', _wr); }
   // (2026-10-31, the notch round 3) …and the axe's strokes on their wood (`strokesFor`)
@@ -16261,6 +16264,7 @@ const CELL_WIRE = {
   'liquid-fx':         () => 2,
   // [i, repId, flags, mask, ...one amount per set rank bit] — see the WIRE comment in fineLiquidTickRoom.
   'liquid-fine-cells': (a, k) => { let n = 0, m = a[k + 3]; while (m) { n += m & 1; m >>= 1; } return 4 + n + ((a[k + 2] & 0x20) ? 1 : 0) + ((a[k + 2] & 0x10) ? 1 : 0) + ((a[k + 2] & 0x08) ? 1 : 0); },   // (0x20: + the floor flow · 0x10: + the sideways flow in · 0x08: + a body's share, 2026-11-11 — 🟥 left out at first, the walk misread every record after it and the server HUNG)
+  'behind-water':      () => 4,     // [first cell, how many down, how full (of 240), rank] — runs, never over a chunk's edge (behind-water.js `flush`)
   'behind-fall':       () => 4,     // [cell, how much went over, rank, how much it held] (16zzg)
   'fire-cells':        () => 2,     // [cell, 1 = alight | 0 = out, …]
   'fire-embers':       () => 7,     // [launch cell, vx×100, vy×100, flight ticks, landing cell | -1, smoulder ticks, phase, …]
@@ -17024,12 +17028,14 @@ function fineWakeRect(room, c0, r0, c1, r1) {
 }
 // Rescale every room's liquid (coarse + fine) from the current LIQUID_MAX to `newCap` so a full cell stays full when the
 // cell-capacity slider changes. Uint8-safe (clamped ≤255). Recomputes totals. Caller then sets LIQUID_MAX + re-broadcasts.
+let behindRescale = () => {};   // (the water behind: set with `behindRooms`)
 function rescaleAllLiquid(newCap) {
   const oldCap = LIQUID_MAX; if (newCap === oldCap || oldCap <= 0) return;
   const f = newCap / oldCap;
   // Only faulted pages hold anything to rescale — an unallocated page is all zeros and stays that way.
   const doArr = (amtArr, totArr) => { if (!amtArr || !totArr) return; amtArr.scan((i, b, page) => { let s = 0; for (let k = 0; k < LIQ_T; k++) { let v = Math.round(page[b + k] * f); if (v > 255) v = 255; page[b + k] = v; s += v; } totArr.s(i, s > 255 ? 255 : s); }); };
   for (const room of cellRooms.fineArr) { const s = cellsOf(room); doArr(s.fineAmt, s.fineTotal); }
+  behindRescale(f);
 }
 
 const TERRAIN_MAT_MAX = 17;                           // built-in material ids 1..17 (earth/stone/sand/ice/mud/bouncy/belt→/snow/water/quicksand/lava/acid/belt←/brine/oil/glass/drain); 0 = empty
@@ -17561,7 +17567,8 @@ function natAt(room, geom, wi) { const g = _genRooms.get(room) || _roomGens.get(
 function wallAt(room, geom, wi) { const m = wallsOf(room).get(wearChunkOf(geom, wi)), v = m && m.get(wi); return v === WALL_GONE ? 0 : v ? v & 127 : natAt(room, geom, wi); }
 function wallSet(room, geom, wi, mat) {   // (mat 0 = gone)
   const W = wallsOf(room), ch = wearChunkOf(geom, wi); let m = W.get(ch); roomWallX.get(room).delete(wi);
-  const nat = natAt(room, geom, wi); if (mat) mat |= WALL_PUT; else if (nat) mat = WALL_GONE;
+  const nat = natAt(room, geom, wi), was = m && m.get(wi); if (mat) mat |= WALL_PUT; else if (nat) mat = WALL_GONE;
+  { const B = behindRooms.get(room); if (B && B.space) B.space.wallAt(wi, !!nat && (!was || was === nat)); }   // (the room behind it: behind-water.js)
   if (mat) { if (!m) W.set(ch, m = new Map()); m.set(wi, mat); _putWall.run(room, wi, mat); _putWallX.run(0, 0, null, room, wi); }
   else if (m && m.delete(wi)) { if (!m.size) W.delete(ch); _delWall.run(room, wi); }
 }
@@ -17602,6 +17609,7 @@ function wallTouches(room, geom, grid, wi) {
 db.exec(`CREATE TABLE IF NOT EXISTS world_pools (room TEXT NOT NULL, a INTEGER NOT NULL, off REAL NOT NULL, PRIMARY KEY (room, a)) WITHOUT ROWID`);
 const _getPools = db.prepare('SELECT a, off FROM world_pools WHERE room = ?'), _putPool = db.prepare('INSERT INTO world_pools (room, a, off) VALUES (?, ?, ?) ON CONFLICT(room, a) DO UPDATE SET off=excluded.off');
 const POOL_BIG = 5e6, behindRooms = new Map(), behindStat = { looked: 0, gone: 0, filled: 0, ms: 0, msMax: 0 };
+behindRescale = (f) => { for (const B of behindRooms.values()) if (B.space) B.space.rescale(f); };
 const behindOn = (room) => liquidCfg.behind > 1 || (liquidCfg.behind === 1 && room === OVERWORLD_TEST_ROOM);
 function behindOf(room) {
   let B = behindRooms.get(room); if (B) return B; if (!overworldRooms.has(room)) return null;
@@ -17611,6 +17619,21 @@ function behindOf(room) {
   try { for (const e of _getPools.all(room)) B.saved.set(e.a, e.off); } catch (e) { console.error('[pools] load', e.message); }
   behindRooms.set(room, B); return B;
 }
+// ⭐⭐ (2026-12-14, play 10, the user: 'making the space real is the best solution and the most realistic') THE SPACE BEHIND (behind-water.js): underground, where the background is missing, the water there is real. Its
+//   world as that file asks for it: the rock's own background and liquid from the generator, what players changed from `world_walls`; what differs from the world's own start is kept in `world_behind`, a chunk a row
+db.exec(`CREATE TABLE IF NOT EXISTS world_behind (room TEXT NOT NULL, p INTEGER NOT NULL, d BLOB NOT NULL, PRIMARY KEY (room, p)) WITHOUT ROWID`);
+const _getBehind = db.prepare('SELECT d FROM world_behind WHERE room = ? AND p = ?'), _putBehind = db.prepare('INSERT INTO world_behind (room, p, d) VALUES (?, ?, ?) ON CONFLICT(room, p) DO UPDATE SET d=excluded.d'), _delBehind = db.prepare('DELETE FROM world_behind WHERE room = ? AND p = ?');
+function behindSpace(room, B) {
+  if (B.space) return B.space; const G = B.geom, gen = B.gen, W = wallsOf(room), ok = new Uint8Array(256); for (let v = 1; v < 256; v++) ok[v] = wallMatOk(v) ? 1 : 0;
+  const ranks = new Uint8Array(4096);
+  return (B.space = new BehindWater({ rows: G.rows, cols: G.cols, cy: G.cy, ok, full: () => LIQUID_MAX, nat: (p) => gen.natPage(p, G), walls: (p) => W.get(p),
+    lim: (c) => { const t = behindSurf(B, c); return Math.max(t, Math.min(c ? behindSurf(B, c - 1) : t, t, c + 1 < G.cols ? behindSurf(B, c + 1) : t) + 4); },   // (as `natPage` and the page: 16zzf `wallLims`)
+    fluid: (p) => { const f = gen.fluidPage(p, G); if (!f) return null; for (let i = 0; i < 4096; i++) ranks[i] = f[i] && LIQ_RANK[f[i]] !== undefined ? LIQ_RANK[f[i]] + 1 : 0; return ranks; },
+    loaded: (p) => { const st = peekCells(room); return !!(st && st.terrain && st.terrain.pageAt(p)); },
+    load: (p) => { const e = _getBehind.get(room, p); return e ? Buffer.from(e.d) : null; },
+    save: (p, b) => { if (b) _putBehind.run(room, p, b); else _delBehind.run(room, p); } }));
+}
+const behindSave = (B, max) => { if (!B.space) return 0; let n = 0; db.exec('BEGIN'); try { n = B.space.save(max); db.exec('COMMIT'); } catch (e) { try { db.exec('ROLLBACK'); } catch (_) {} console.error('[behind] save', e.message); } return n; };
 const behindSurf = (B, c) => { const v = B.su[c]; return v >= 0 ? v : (B.su[c] = Math.max(0, Math.min(B.geom.rows, (B.gen.surfAt(B.oc + c) | 0) - B.orow))); };
 // the row a column's own water stands at (the sea, or its lake), or 1e9: none, its ground is over it
 function natWaterRow(B, c) { const g = behindSurf(B, c), lv = B.gen.C.lakeLevelAt(B.oc + c); let y = g > B.sea ? B.sea : 1e9; if (lv > -1e8) y = Math.min(y, Math.ceil(B.gen.C.seaRow - lv) - B.orow); return g > y ? y : 1e9; }
@@ -17638,6 +17661,7 @@ function poolAt(B, c) {   // → its pool { a, b, y, off, … } or null
 const poolArea = (P) => Math.max(8, P.hist[Math.max(0, Math.floor(P.off))] || 0);   // how many cells a row of it holds where its level stands now
 const poolWire = (P) => [P.a, P.b - P.a + 1, P.y, +P.off.toFixed(3)];
 function behindWake(room, c0, r0, c1, r1) { if (!liquidCfg.behind || !behindOn(room)) return; const B = behindOf(room); if (!B) return; const G = B.geom;
+  if (B.space) for (let c = Math.max(0, c0); c <= Math.min(G.cols - 1, c1); c++) for (let r = Math.max(0, r0, behindSurf(B, c)); r <= Math.min(G.rows - 1, r1); r++) B.space.touch(c * G.rows + r);
   for (let c = Math.max(0, c0); c <= Math.min(G.cols - 1, c1); c++) { const g = Math.min(G.rows - 1, r1, behindSurf(B, c) - 1); for (let r = Math.max(0, r0); r <= g; r++) B.q.add(c * G.rows + r); } }
 // did the world itself put a liquid in this cell? → its id, 0 none
 function natFluid(B, i) { let v = B.nat.get(i); if (v !== undefined) return v; const c = (i / B.geom.rows) | 0; B.one[0] = 0; B.gen.fillColumn(B.oc + c, B.orow + i - c * B.geom.rows, 1, B.one); v = isFluidId(B.one[0]) ? B.one[0] : 0; if (B.nat.size > 20000) B.nat.clear(); B.nat.set(i, v); return v; }
@@ -17647,8 +17671,11 @@ function behindTick(room) {
   const wedge = liquidCfg.slopeWedges && liquidCfg.slopeHold && _SLOPE, capOf = (i) => { let k = cap; if (wedge) { const b = slopeWedgePage(room, st, grid.pageOfCell(i)); if (b) { const v = b[((i & 63) << 6) | (((i / ROWS) | 0) & 63)]; if (v >= 128) k = Math.max(1, Math.round(cap * WEDGE_OPEN[v])); } } if (OCC) { const o = OCC.get(i); if (o) k = Math.max(1, Math.round(k * (1 - o))); } return k; };
   // (2026-12-14, play 9, the user: 'falling water should not change what plane it is in') RESTING = on something: every cell under it down to rock (40 at most) nine tenths full. Falling water stays in front until it lands
   const rests = (i, r) => { for (let n = 1; n <= 40 && r + n < ROWS; n++) { const j = i + n, v = peekCellAt(grid, j); if (v < 0 || (v && !isFluidId(v))) return true; if (tot.g(j) * 10 < capOf(j) * 9) return false; } return true; };
+  // (under the ground line: the water behind, behind-water.js. What it sees of the front, and puts there)
+  const S = behindSpace(room, B), front = { cap: (i) => { const v = peekCellAt(grid, i); if (v < 0 || (v && !isFluidId(v)) || (v && tot.g(i) <= 0)) return 0; return capOf(i); }, tot: (i) => tot.g(i), get: (i, q) => amt.rp(i)[amt.o(i) + q],
+    add: (i, q, d) => { amt.wp(i)[amt.o(i) + q] += d; tot.s(i, tot.g(i) + d); if (d > 0) led[q] += d; else sunk[q] -= d; deep.add(i); }, rests: (i) => rests(i, i % ROWS) }, deep = new Set();
   const look = (i, keep) => {
-    const c = (i / ROWS) | 0, r = i - c * ROWS; if (c >= G.cols || r >= behindSurf(B, c)) return; const v = peekCellAt(grid, i); if (v < 0 || (v && !isFluidId(v))) return;
+    const c = (i / ROWS) | 0, r = i - c * ROWS; if (c >= G.cols) return; if (r >= behindSurf(B, c)) { S.touch(i); return; } const v = peekCellAt(grid, i); if (v < 0 || (v && !isFluidId(v))) return;
     if (touched.has(i)) return; const L = tot.g(i); if (v && L <= 0) return;   /* (once a time, whichever list it came from · a liquid of the world's own not set going yet) */
     const P = poolAt(B, c); if (!P && L <= 0) return;
     const m = W.get(wearChunkOf(G, i)), w = m && m.get(i); if (w && w !== WALL_GONE) return; behindStat.looked++;
@@ -17670,13 +17697,16 @@ function behindTick(room) {
   if (B.q.size) { const L = [...B.q]; B.q.clear(); for (const i of L) look(i, true); }
   // …the walk over what is loaded, a few chunks a time
   if (B.cur >= B.pages.length) { B.pages.length = 0; grid.eachPage((p) => { B.pages.push(p); return false; }); B.cur = 0; }
-  for (let n = 0; n < 6 && B.cur < B.pages.length; n++) { const p = B.pages[B.cur++], a = grid.pageAt(p); if (!a) continue; const c0 = ((p / G.cy) | 0) * 64, r0 = (p % G.cy) * 64, hasL = !!tot.pageAt(p);
+  for (let n = 0; n < 6 && B.cur < B.pages.length; n++) { const p = B.pages[B.cur++], a = grid.pageAt(p); if (!a) continue; if (S.R.has(p) || S.made < 2) { S.get(p); S.check(p, front); } const c0 = ((p / G.cy) | 0) * 64, r0 = (p % G.cy) * 64, hasL = !!tot.pageAt(p);
     for (let x = 0; x < 64 && c0 + x < G.cols; x++) { const c = c0 + x, g = Math.min(64, behindSurf(B, c) - r0); if (g <= 0) continue; const P = poolAt(B, c); if (!P && !hasL) continue; const from = P ? Math.max(0, Math.floor(P.y + P.off) - r0) : 64;
       for (let y = 0; y < g; y++) { const v = a[(y << 6) | x]; if (v ? isFluidId(v) : y >= from) look(c * ROWS + r0 + y, false); } } }
   // …a pool's level after what it gave and took: told to the page, and its surface looked at again
   if (B.n++ % 4 === 0) for (const P of B.pools) if (!P.wide && P.flow) { const was = P.off; P.off = Math.max(-P.lip, Math.min(P.deep, P.off + P.flow / cap / poolArea(P))); P.flow = 0; if (P.off === was) continue; B.dirty.add(P);
     if (Math.floor(was * cap) !== Math.floor(P.off * cap)) { io.to(room).emit('world-pool', poolWire(P)); const r = Math.floor(P.y + Math.min(was, P.off)), r1 = Math.floor(P.y + Math.max(was, P.off)); behindWake(room, P.a - 64, r - 1, P.b + 64, r1 + 1); } }
   if (B.dirty.size && Date.now() - B.savedAt > 5000) { B.savedAt = Date.now(); for (const P of B.dirty) _putPool.run(room, P.a, P.off); B.dirty.clear(); }
+  S.step(front, (i, a, rk) => fell.push(i, a, rk, a), 6); S.made = 0;
+  if (deep.size) for (const i of deep) { fineSyncGrid(room, i); act.add(i); fineWakeAround(room, i); touched.add(i); }
+  { const c = S.flush(); if (c) wireFanout(room, 'behind-water', { cells: c }); if (Date.now() - (B.spaceAt || 0) > 5000) { B.spaceAt = Date.now(); behindSave(B, 24); S.sweep(); } behindStat.space = S.stat; }
   if (touched.size) emitFineCells(room, Array.from(touched));
   if (fell.length) wireFanout(room, 'behind-fall', { n: liquidTickCount >> 1, cells: fell });   // (play 10) what went over the edge, cell by cell: the page lets just that much fall from just there (16zzg `drainDraw`)
 }
@@ -32150,6 +32180,7 @@ function worldFlushAll(why) {
   catch (e) { console.log('ledger flush on ' + why + ' failed: ' + e.message); }
   // The piles on the ground are the same matter as the piles in the ledger — one of them being carried and the
   // other lying about is the only difference — so they leave on the same seam.
+  for (const B of behindRooms.values()) behindSave(B, 1e9);   // (2026-12-14) the water behind
   try { const n = dropFlush(1e9); if (n) console.log(`pile persistence: flushed ${n} chunk(s) of cairns on ${why}`); }
   catch (e) { console.log('pile flush on ' + why + ' failed: ' + e.message); }
   try { const n = buildFlush(1e9); if (n) console.log(`build persistence: flushed ${n} chunk(s) on ${why}`); }
