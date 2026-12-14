@@ -847,6 +847,9 @@ app.post('/auth/discord', async (req, res) => {
 // ⚠️ It is NOT enabled by the restart scripts. Turn it on deliberately for a session that needs it.
 if (process.env.MW_DEV_LOGIN === '1') {
   const LOOPBACK = /^(::1|::ffff:127\.|127\.)/;
+  // (2026-12-14, the user: 'make server restarts save the world first') `restart-server.ps1` asks for this just before it ends the process: Windows gives it no signal to catch, and the save that runs by itself goes round a
+  //   few chunks every 30 s, so what was built in the last minutes was lost. The same full save as a clean stop. (The header: a web page cannot send it here without being let)
+  app.post('/dev/save', (req, res) => { if (!LOOPBACK.test(String(req.socket.remoteAddress || '')) || req.headers['x-mw-dev'] !== '1') return res.status(404).end(); const t = Date.now(); worldFlushAll('restart'); res.json({ ms: Date.now() - t }); });
   app.get('/dev/login', (req, res) => {
     const ip = String(req.socket.remoteAddress || '');
     if (!LOOPBACK.test(ip)) return res.status(404).end();
@@ -11319,8 +11322,8 @@ const liquidCfg = {
   //   (displacement) then stays a column instead of spreading out at every height. 0 = the old way.
   fallByFlow: 0,
   // ⭐⭐ (2026-12-14, LIQUIDS AND THE BACKGROUND, the rules — scratchpad/kickoff_liquids_recess.md; `liqBehind`) WATER WITH NOTHING BEHIND IT RUNS AWAY BEHIND THE LAND, and natural lakes and the sea fill from behind. 0 off ·
-  //   1 the test Overworld only (the default, a trial: it empties what was poured in the open) · 2 every Overworld. `behindRate` units of 24 a cell loses each time (12.5 times a second)
-  behind: 1,
+  //   1 the test Overworld only (the trial) · 2 every Overworld (the default since play 13, the user: 'turn the water rules on'; it empties what was poured in the open). `behindRate` units of 24 a cell loses each time (12.5 times a second)
+  behind: 2,
   behindRate: 1,
   // (2026-11-08, the user: "the small bits of liquid not settle on edges and rather trickle off them") a cell holding at most this many units (of LIQUID_MAX) on
   //   ground, beside an open cell with a drop under it, moves over the edge whatever the levelling says (it moves only a difference of 2 or more, so a unit or
