@@ -304,7 +304,7 @@ function makeGen2(cfg) {
   //   (a slow wander), so a wide cavern opens into the dark while a narrow tunnel stays closed in (an opening shorter than five cells is not made at all).
   //   Page layout as everywhere (row * 64 + column). It GENERATES, never reads the store. Kept: most pages are all rock or all sky and ask nothing of their neighbours; one with a
   //   cave near its edge needs the ground round it, from the cache, else just that strip generated (the client's own game never asks twice).
-  const NAT_SKIP = 4, NAT_PAD = 12, _solCache = new Map(), _natCache = new Map(), _natNone = new Uint8Array(CHUNK_SIDE * CHUNK_SIDE);   // (NAT_SKIP: the client's `landBand` — its land covers those rows)
+  const NAT_SKIP = 0, NAT_PAD = 12, _solCache = new Map(), _natCache = new Map(), _natNone = new Uint8Array(CHUNK_SIDE * CHUNK_SIDE);   // (NAT_SKIP: 0 since 2026-12-15, the user: the background starts right at the surface and is mined like the rest. It was 4, the client's `landBand`: its land covered those rows. Where one of them is mined the client shows the ground behind)
   function _solCacheSet(p, buf) { if (_solCache.size >= BACK_CACHE_MAX) _solCache.delete(_solCache.keys().next().value); _solCache.set(p, buf); }
   const _natF = (CHUNK_SIDE + 2 * NAT_PAD), _natS = new Uint8Array(_natF * _natF), _natD = new Int16Array(_natF * _natF), _natO = new Int16Array(_natF * _natF), _natCol = new Uint8Array(CHUNK_SIDE), _natBk = new Uint8Array(CHUNK_SIDE);
   function _natHash(x, y) { let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263) + (seed | 0)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
