@@ -17585,6 +17585,22 @@ function wallsFor(room, chunks) {
   for (const p of chunks) { const m = W.get(p | 0); if (m) for (const [wi, v] of m) { c.push(wi, wallSent(v, v === WALL_GONE || v & WALL_PUT ? 0 : natAt(room, geom, wi))); const e = X.size && X.get(wi); if (e) { if (e.w) w.push(wi, e.w, e.p); for (const q of e.st) st.push(...q); } } }
   const out = { c, clear: chunks.slice() }; if (nat.length) out.nat = nat; if (w.length) out.w = w; if (st.length) out.s = st; return out;
 }
+// ⭐⭐ (2026-12-15, the user: 'snow should fall down in such a scenario', then 'go with A', sideways 'like powder does' too) WHAT FALLS IN FRONT FALLS IN THE BACKGROUND YOU CAN MINE: snow, sand, scree, ash (and ice, straight
+//   down only, as in front) drop a cell a step until something IN THAT LAYER holds them, and slide down a side that is open, so they heap at 45°. Only what stands beside a change is woken: what the world was made with stays until
+//   then. A grain that moved counts as put there (`WALL_PUT`: a hole keeps its depth) and is whole again. It never asks what stands in front. PROCESSOR: only the awake cells, in one write to the disk a step.
+const wallLoose = new Map(), wallFallStat = { moved: 0, steps: 0, msMax: 0 }; let wallFallN = 0;   // room → Set(cells that may fall)
+const wallFalls = (v) => v > 0 && isPowderId(v) && MAT_PLANT[v] !== 1;
+function wallWake(room, geom, i) { let S = wallLoose.get(room); if (!S) wallLoose.set(room, S = new Set()); const r = i % geom.rows; S.add(i); if (r > 0) for (const j of [i - 1, i - geom.rows - 1, i + geom.rows - 1]) if (j >= 0 && j < geom.cols * geom.rows) S.add(j); }
+function wallFallTick(room) {
+  const S = wallLoose.get(room), geom = worldGeom(room), ROWS = geom.rows, N = geom.cols * ROWS, t0 = performance.now(), L = [...S].sort((a, b) => (b % ROWS) - (a % ROWS)), out = new Map(); S.clear(); wallFallN++;   // (from the bottom up: a column comes down in one go)
+  const free = (j) => j >= 0 && j < N && !wallAt(room, geom, j), go = (i, j, v) => { wallSet(room, geom, i, 0); wallSet(room, geom, j, v); out.set(i, 0); out.set(j, v | WALL_PUT); wallWake(room, geom, i); S.add(j); };
+  db.exec('BEGIN'); try { for (let k = 0; k < L.length; k++) { const i = L[k]; if (k >= 3000) { S.add(i); continue; } const c = (i / ROWS) | 0, r = i - c * ROWS; if (r + 1 >= ROWS) continue; const v = wallAt(room, geom, i); if (!wallFalls(v)) continue;
+    if (free(i + 1)) { go(i, i + 1, v); continue; } if (MAT_RIGID[v]) continue;
+    for (const d of (c + wallFallN) & 1 ? [-ROWS, ROWS] : [ROWS, -ROWS]) if (free(i + d) && free(i + d + 1)) { go(i, i + d + 1, v); break; } } } finally { db.exec('COMMIT'); }
+  if (out.size) { const c = []; for (const [i, v] of out) { c.push(i, v); const q = (i / ROWS) | 0, r = i - q * ROWS; behindWake(room, q, r, q, r); } io.to(room).emit('wall-cells', { c }); wallFallStat.moved += out.size >> 1; wallFallStat.steps++; }
+  if (!S.size) wallLoose.delete(room); wallFallStat.msMax = Math.max(wallFallStat.msMax, +(performance.now() - t0).toFixed(1));
+}
+setInterval(() => { for (const room of [...wallLoose.keys()]) try { wallFallTick(room); } catch (e) { wallLoose.delete(room); console.error('[walls] fall', e.message); } }, 40);
 // what may be painted: anything solid you can carry (wood and leaves too) — not a liquid, glass (16, nothing to see behind it yet), a hazard or an object's own cells
 const wallMatOk = (v) => v > 0 && v !== 16 && v !== 17 && !isFluidId(v) && !isBodyId(v) && v < CUSTOM_MAT_MIN;
 // does what stands in front hide this cell? (air, liquid, plants, glass and objects' cells do not). Unproduced ground (−1) does.
@@ -29355,7 +29371,7 @@ io.on('connection', (socket) => {
       if (!overworldRooms.has(room) || !canBuild() || ![m.x, m.y, m.r].every(Number.isFinite)) return; const mat = m.mat | 0; if (mat && !wallMatOk(mat)) return;
       const geom = worldGeom(room), T = TERRAIN_CELL, r = Math.max(T / 2, Math.min(160, m.r)), c0 = Math.max(0, Math.ceil((m.x - r) / T - 0.5)), c1 = Math.min(geom.cols - 1, Math.floor((m.x + r) / T - 0.5)), r0 = Math.max(0, Math.ceil((m.y - r) / T - 0.5)), r1 = Math.min(geom.rows - 1, Math.floor((m.y + r) / T - 0.5));
       const out = []; db.exec('BEGIN'); try { for (let c = c0; c <= c1; c++) for (let q = r0; q <= r1; q++) { const i = c * geom.rows + q; if (wallAt(room, geom, i) === mat) continue; wallSet(room, geom, i, mat); out.push(i, mat ? mat | WALL_PUT : 0); } } finally { db.exec('COMMIT'); }
-      if (out.length) { io.to(room).emit('wall-cells', { c: out }); behindWake(room, c0, r0, c1, r1); } return;
+      if (out.length) { io.to(room).emit('wall-cells', { c: out }); behindWake(room, c0, r0, c1, r1); for (let k = 0; k < out.length; k += 2) wallWake(room, geom, out[k]); } return;
     }
     if (!Array.isArray(m.c) || !m.c.length) return;
     const geom = worldGeom(room), N = geom.cols * geom.rows, ask = [...new Set(m.c.slice(0, 64))].filter(v => Number.isInteger(v) && v >= 0 && v < N); if (!ask.length) return;
@@ -29386,7 +29402,7 @@ io.on('connection', (socket) => {
       }
     }
     if (done.length) socket.to(room).emit('wall-cells', { c: done });
-    for (let k = 0; k < done.length; k += 2) { const c = (done[k] / geom.rows) | 0, q = done[k] - c * geom.rows; behindWake(room, c, q, c, q); }
+    for (let k = 0; k < done.length; k += 2) { const c = (done[k] / geom.rows) | 0, q = done[k] - c * geom.rows; behindWake(room, c, q, c, q); wallWake(room, geom, done[k]); }
     if (gated && done.length) sendInvSync(socket, room);
     if (done.length < ask.length * 2) { const c = []; for (const i of ask) { const m = wallsOf(room).get(wearChunkOf(geom, i)); c.push(i, wallSent((m && m.get(i)) || 0, natAt(room, geom, i))); } socket.emit('wall-cells', { c }); }
   });
