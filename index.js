@@ -17672,7 +17672,7 @@ function behindTick(room) {
   // (2026-12-14, play 9, the user: 'falling water should not change what plane it is in') RESTING = on something: every cell under it down to rock (40 at most) nine tenths full. Falling water stays in front until it lands
   const rests = (i, r) => { for (let n = 1; n <= 40 && r + n < ROWS; n++) { const j = i + n, v = peekCellAt(grid, j); if (v < 0 || (v && !isFluidId(v))) return true; if (tot.g(j) * 10 < capOf(j) * 9) return false; } return true; };
   // (under the ground line: the water behind, behind-water.js. What it sees of the front, and puts there)
-  const S = behindSpace(room, B), front = { cap: (i) => { const v = peekCellAt(grid, i); if (v < 0 || (v && !isFluidId(v)) || (v && tot.g(i) <= 0)) return 0; return capOf(i); }, tot: (i) => tot.g(i), get: (i, q) => amt.rp(i)[amt.o(i) + q],
+  const S = behindSpace(room, B), front = { cap: (i) => { const v = peekCellAt(grid, i); if (v < 0 || (v && !isFluidId(v)) || (v && tot.g(i) <= 0 && !deep.has(i))) return 0; return capOf(i); }, tot: (i) => tot.g(i), get: (i, q) => amt.rp(i)[amt.o(i) + q],
     add: (i, q, d) => { amt.wp(i)[amt.o(i) + q] += d; tot.s(i, tot.g(i) + d); if (d > 0) led[q] += d; else sunk[q] -= d; deep.add(i); }, rests: (i) => rests(i, i % ROWS) }, deep = new Set();
   const look = (i, keep) => {
     const c = (i / ROWS) | 0, r = i - c * ROWS; if (c >= G.cols) return; if (r >= behindSurf(B, c)) { S.touch(i); return; } const v = peekCellAt(grid, i); if (v < 0 || (v && !isFluidId(v))) return;
