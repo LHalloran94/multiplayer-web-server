@@ -30,10 +30,11 @@
   }
   // ⭐ THE RULE. Right behind you it is your own ground line. Going back that line wanders sideways and is evened out, and lets go to country of its own after a length that differs from place to place (`Lp`,
   //   20 to 300 cells): so a hollow in front may close soon or run far back as a winding arm, and is never as deep going back as it is wide by rule (the user: 'all bodies of water are roughly square or circular?')
-  function row(J, q, H, px) {
+  //   (`a`, `b`: only those columns of the stretch; a column's ground never depends on where the stretch begins, as long as the ground line is known `P` columns to both sides of it)
+  function row(J, q, H, px, a, b) {
     const { c0, w, n, S, fol, cr } = J, at = (t) => { t = Math.max(0, Math.min(n, t)); const i = Math.min(n - 1, Math.floor(t)); return S[i] + (S[i + 1] - S[i]) * (t - i); }, box = (c, r) => (at(c + r + 0.5) - at(c - r - 0.5)) / (Math.min(n, c + r + 0.5) - Math.max(0, c - r - 0.5));
     const z = q + 0.5, hw = Math.min(14, z * 0.9), wan = Math.min(z * 0.7, 70) * sm(0.6, 14, z), fine = sm(1, 12, z) * (1 - 0.75 * sm(70, 230, z));   /* (the small bumps die out going back: the far land has none) */
-    for (let x = 0, o = q * w, j = o * 4; x < w; x++, o++, j += 4) { const c = c0 + x; let h = S[x + P + 1] - S[x + P], u = x + P;
+    a = a || 0; if (b == null) b = w; for (let x = a, o = q * w + a, j = o * 4; x < b; x++, o++, j += 4) { const c = c0 + x; let h = S[x + P + 1] - S[x + P], u = x + P;
       if (q > 1) { const Lp =   /* (2026-12-15: the first two rows are the two layers at the top, the wall you can mine and the permanent one behind it, both with your own ground line; the country behind starts past them) */
          4 + fol * (16 + 300 * Math.pow(n2(c / 95, z / 400, 12), 2.2)), b = sm(Lp * 0.35, Lp, z), wd = (n2(c / 110, z / 80, 11) - 0.5) * 2 * wan, front = b < 1 ? box(x + P + wd, hw) : 0;
         const own = b > 0 ? box(x + P, 200) + 1 + (n2(c / 170, z / 140, 13) - 0.5) * 30 + (n2(c / 62, z / 54, 14) - 0.5) * 14 + (n2(c / 24, z / 22, 15) - 0.5) * 4 : 0;
