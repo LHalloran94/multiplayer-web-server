@@ -22,6 +22,7 @@ const DOMAINS = require('./domains');   // Phase 6 inc 6: which column of the Ov
 const LEDGER = require('./ledger');     // the Prima economy: what each player carries, held HERE and not in a browser
 const ITEMS = require('./items');       // what an item IS (a kind + a count, like a material) — the only copy of the table
 const SLOPE = require('./slope');       // (2026-11-08, liquid on slopes) the slope rule — shared with the client as MWSlope
+const { Hollows } = require('./hollows'), GROUND_BEHIND = require('./ground-behind');   // (2026-12-19) water held above the ground by the ground behind it
 const { BehindWater } = require('./behind-water');   // (2026-12-14) the water behind, where the background is missing under the ground
 const WOOD = require('./wood');         // (2026-10-31, the notch round 3) the axe's line rule — shared with the client as MWWood
 const SPELLS = require('./spells');     // the spell table: inputs, cooldowns, what each catalyst changes (shared with the client as MWSpells) — magic step 1
@@ -11325,6 +11326,8 @@ const liquidCfg = {
   //   1 the test Overworld only (the trial) · 2 every Overworld (the default since play 13, the user: 'turn the water rules on'; it empties what was poured in the open). `behindRate` units of 24 a cell loses each time (12.5 times a second)
   behind: 2,
   behindRate: 1,
+  // ⭐⭐ (2026-12-19, THE BACKGROUND IN BLOCKS step 4, the user's yes) WATER ABOVE THE GROUND IS HELD BY THE GROUND BEHIND IT (hollows.js), and craters are closed behind. 0 = as before: it runs away, and what hollows hold is gone
+  hold: 1,
   // (2026-11-08, the user: "the small bits of liquid not settle on edges and rather trickle off them") a cell holding at most this many units (of LIQUID_MAX) on
   //   ground, beside an open cell with a drop under it, moves over the edge whatever the levelling says (it moves only a difference of 2 or more, so a unit or
   //   two on a step's edge never went). 0 = off.
@@ -17655,6 +17658,17 @@ function behindSpace(room, B) {
     load: (p) => { const e = _getBehind.get(room, p); return e ? Buffer.from(e.d) : null; },
     save: (p, b) => { if (b) _putBehind.run(room, p, b); else _delBehind.run(room, p); } }));
 }
+// ⭐⭐ (2026-12-19) THE HOLLOWS ABOVE THE GROUND, of a room (hollows.js): the ground line, the sea and the lakes as this file has them; what each holds kept in `world_hollows` (key = its lowest cell and its rim, k = the stretch it is found in)
+db.exec(`CREATE TABLE IF NOT EXISTS world_hollows (room TEXT NOT NULL, key TEXT NOT NULL, k INTEGER NOT NULL, vol REAL NOT NULL, PRIMARY KEY (room, key)) WITHOUT ROWID`);
+const _getHol = db.prepare('SELECT key, k, vol FROM world_hollows WHERE room = ?'), _putHol = db.prepare('INSERT INTO world_hollows (room, key, k, vol) VALUES (?, ?, ?, ?) ON CONFLICT(room, key) DO UPDATE SET vol=excluded.vol, k=excluded.k'), _delHol = db.prepare('DELETE FROM world_hollows WHERE room = ? AND key = ?');
+// (the craters, for the ground behind: middle column, rim radius, the ground line across it; the page is sent the same list)
+function craterList(B) { if (B.craters) return B.craters; const L = []; for (const v of (B.gen.C && B.gen.C.volc) || []) { if (!v || !(v.craterR > 0)) continue; const m = (v.at | 0) - B.oc, n = GROUND_BEHIND.crSpan(v.craterR), l = []; if (m - n < 0 || m + n >= B.geom.cols) continue; for (let d = -n; d <= n; d++) l.push(behindSurf(B, m + d)); L.push([m, v.craterR, l]); } return (B.craters = L); }
+function hollowsOf(room, B) {
+  if (B.hol) return B.hol; B.hol = new Hollows({ cols: B.geom.cols, sea: B.sea, row: (c) => behindSurf(B, c), lake: (c) => natWaterRow(B, c) < 1e8, cr: () => craterList(B),
+    load: () => _getHol.all(room).map(e => [e.key, e.k, e.vol]), save: (key, k, v) => { if (v > 0) _putHol.run(room, key, k, v); else _delHol.run(room, key); },
+    send: (m) => io.to(room).emit('world-hollow', m), wake: (c0, r0, c1, r1) => behindWake(room, c0, r0, c1, r1) });
+  if (!liquidCfg.hold) B.hol.set(false); B.hol.start(); return B.hol;
+}
 const behindSave = (B, max) => { if (!B.space) return 0; let n = 0; db.exec('BEGIN'); try { n = B.space.save(max); db.exec('COMMIT'); } catch (e) { try { db.exec('ROLLBACK'); } catch (_) {} console.error('[behind] save', e.message); } return n; };
 const behindSurf = (B, c) => { const v = B.su[c]; return v >= 0 ? v : (B.su[c] = Math.max(0, Math.min(B.geom.rows, (B.gen.surfAt(B.oc + c) | 0) - B.orow))); };
 // the row a column's own water stands at (the sea, or its lake), or 1e9: none, its ground is over it
@@ -17694,24 +17708,29 @@ function behindTick(room) {
   // (2026-12-14, play 9, the user: 'falling water should not change what plane it is in') RESTING = on something: every cell under it down to rock (40 at most) nine tenths full. Falling water stays in front until it lands
   const rests = (i, r) => { for (let n = 1; n <= 40 && r + n < ROWS; n++) { const j = i + n, v = peekCellAt(grid, j); if (v < 0 || (v && !isFluidId(v))) return true; if (tot.g(j) * 10 < capOf(j) * 9) return false; } return true; };
   // (under the ground line: the water behind, behind-water.js. What it sees of the front, and puts there)
+  const HL = hollowsOf(room, B);
   const S = behindSpace(room, B), front = { cap: (i) => { const v = peekCellAt(grid, i); if (v < 0 || (v && !isFluidId(v)) || (v && tot.g(i) <= 0 && !deep.has(i))) return 0; return capOf(i); }, tot: (i) => tot.g(i), get: (i, q) => amt.rp(i)[amt.o(i) + q],
     add: (i, q, d) => { amt.wp(i)[amt.o(i) + q] += d; tot.s(i, tot.g(i) + d); if (d > 0) led[q] += d; else sunk[q] -= d; deep.add(i); }, rests: (i) => rests(i, i % ROWS) }, deep = new Set();
   const look = (i, keep) => {
     const c = (i / ROWS) | 0, r = i - c * ROWS; if (c >= G.cols) return; if (r >= behindSurf(B, c)) { S.touch(i); return; } const v = peekCellAt(grid, i); if (v < 0 || (v && !isFluidId(v))) return;
     if (touched.has(i)) return; const L = tot.g(i); if (v && L <= 0) return;   /* (once a time, whichever list it came from · a liquid of the world's own not set going yet) */
-    const P = poolAt(B, c); if (!P && L <= 0) return;
+    let P = poolAt(B, c);
+    if (!P) { P = HL.at(c, L > 0); if (P === undefined) return;   /* (the ground behind there is being worked out: the water waits) */
+      // (what is not water: held where it lies, under the rim of the outermost hollow; over that it runs away as before)
+      if (P && L > 0 && L > amt.rp(i)[amt.o(i) + 4]) { let t = P; while (t.up) t = t.up; if (r >= t.y) return; P = null; } }
+    if (!P && L <= 0) return;
     const m = W.get(wearChunkOf(G, i)), w = m && m.get(i); if (w && w !== WALL_GONE) return; behindStat.looked++;
     const k = capOf(i), want = P ? Math.round(Math.max(0, Math.min(1, r + 1 - P.y - P.off)) * k) : 0; if (L === want || (P && L > want && want === k)) return;
     const p = L < want ? amt.wp(i) : amt.rp(i), o = amt.o(i);
     if (L < want) {
-      if (!P.wide && P.off >= P.deep) return; let R = -1; for (let q = 0; q < LIQ_T; q++) if (p[o + q] > 0 && (R < 0 || p[o + q] > p[o + R])) R = q;
+      if (!P.wide && P.off >= P.deep) return; if (P.hol && HL.has(P) * cap + P.flow < cap) return; let R = -1; for (let q = 0; q < LIQ_T; q++) if (p[o + q] > 0 && (R < 0 || p[o + q] > p[o + R])) R = q;
       if (R < 0) for (const j of [i + 1, i - ROWS, i + ROWS]) { if (j < 0 || j >= grid.length || tot.g(j) <= 0) continue; const pj = amt.rp(j), oj = amt.o(j); for (let q = 0; q < LIQ_T; q++) if (pj[oj + q] > 0 && (R < 0 || pj[oj + q] > pj[oj + R])) R = q; break; }
-      if (R < 0) { const f = natFluid(B, i); R = f && LIQ_RANK[f] !== undefined ? LIQ_RANK[f] : 4; } if (R === 0) return;   /* (lava does not well up) */
-      const a = Math.min(want - L, Math.max(1, cap >> 2)); p[o + R] += a; tot.s(i, L + a); led[R] += a; if (!P.wide) P.flow += a; behindStat.filled += a;
+      if (P.hol) R = 4; if (R < 0) { const f = natFluid(B, i); R = f && LIQ_RANK[f] !== undefined ? LIQ_RANK[f] : 4; } if (R === 0) return;   /* (lava does not well up) */
+      const a = Math.min(want - L, Math.max(1, cap >> 2)); p[o + R] += a; tot.s(i, L + a); led[R] += a; if (!P.wide) P.flow += P.hol ? -a : a; if (P.hol) HL.flowing.add(P); behindStat.filled += a;
     } else {
       if (!rests(i, r)) { if (keep) B.q.add(i); return; }   /* (nothing to rest on: it falls first) */
-      if (!P && natFluid(B, i)) return;
-      let a = Math.min(L - want, P ? Math.max(rate, (L - want + 1) >> 1) : rate), n = a; const wp = amt.wp(i); for (let q = LIQ_T - 1; q >= 0 && n > 0; q--) { const d = Math.min(wp[o + q], n); if (d) { wp[o + q] -= d; n -= d; sunk[q] += d; } } a -= n; tot.s(i, L - a); if (P && !P.wide) P.flow -= a; behindStat.gone += a; if (a > 0 && (P ? P.y + P.off : behindSurf(B, c)) - r > 1.5) fell.push(i, a, v ? LIQ_RANK[v] : 4, L);
+      if ((!P || P.hol) && natFluid(B, i)) return;
+      let a = Math.min(L - want, P ? Math.max(rate, (L - want + 1) >> 1) : rate), n = a; const wp = amt.wp(i); for (let q = LIQ_T - 1; q >= 0 && n > 0; q--) { const d = Math.min(wp[o + q], n); if (d) { wp[o + q] -= d; n -= d; sunk[q] += d; } } a -= n; tot.s(i, L - a); if (P && !P.wide) P.flow -= P.hol ? -a : a; if (P && P.hol) HL.flowing.add(P); behindStat.gone += a; if (a > 0 && (P ? P.y + P.off : behindSurf(B, c)) - r > 1.5) fell.push(i, a, v ? LIQ_RANK[v] : 4, L);
     }
     fineSyncGrid(room, i); touched.add(i); act.add(i); fineWakeAround(room, i); B.q.add(i);
   };
@@ -17720,11 +17739,12 @@ function behindTick(room) {
   // …the walk over what is loaded, a few chunks a time
   if (B.cur >= B.pages.length) { B.pages.length = 0; grid.eachPage((p) => { B.pages.push(p); return false; }); B.cur = 0; }
   for (let n = 0; n < 6 && B.cur < B.pages.length; n++) { const p = B.pages[B.cur++], a = grid.pageAt(p); if (!a) continue; if (S.R.has(p) || S.made < 2) { S.get(p); S.check(p, front); } const c0 = ((p / G.cy) | 0) * 64, r0 = (p % G.cy) * 64, hasL = !!tot.pageAt(p);
-    for (let x = 0; x < 64 && c0 + x < G.cols; x++) { const c = c0 + x, g = Math.min(64, behindSurf(B, c) - r0); if (g <= 0) continue; const P = poolAt(B, c); if (!P && !hasL) continue; const from = P ? Math.max(0, Math.floor(P.y + P.off) - r0) : 64;
+    for (let x = 0; x < 64 && c0 + x < G.cols; x++) { const c = c0 + x, g = Math.min(64, behindSurf(B, c) - r0); if (g <= 0) continue; const P = poolAt(B, c) || HL.at(c, false); if (!P && !hasL) continue; const from = P ? Math.max(0, Math.floor(P.y + P.off) - r0) : 64;
       for (let y = 0; y < g; y++) { const v = a[(y << 6) | x]; if (v ? isFluidId(v) : y >= from) look(c * ROWS + r0 + y, false); } } }
   // …a pool's level after what it gave and took: told to the page, and its surface looked at again
   if (B.n++ % 4 === 0) for (const P of B.pools) if (!P.wide && P.flow) { const was = P.off; P.off = Math.max(-P.lip, Math.min(P.deep, P.off + P.flow / cap / poolArea(P))); P.flow = 0; if (P.off === was) continue; B.dirty.add(P);
     if (Math.floor(was * cap) !== Math.floor(P.off * cap)) { io.to(room).emit('world-pool', poolWire(P)); const r = Math.floor(P.y + Math.min(was, P.off)), r1 = Math.floor(P.y + Math.max(was, P.off)); behindWake(room, P.a - 64, r - 1, P.b + 64, r1 + 1); } }
+  if (B.n % 4 === 0) HL.settle(cap); if (HL.dirty.size && Date.now() - (B.holAt || 0) > 5000) { B.holAt = Date.now(); db.exec('BEGIN'); try { HL.save(); } finally { db.exec('COMMIT'); } } behindStat.hollows = HL.stat;
   if (B.dirty.size && Date.now() - B.savedAt > 5000) { B.savedAt = Date.now(); for (const P of B.dirty) _putPool.run(room, P.a, P.off); B.dirty.clear(); }
   S.step(front, (i, a, rk) => fell.push(i, a, rk, a), 6); S.made = 0;
   if (deep.size) for (const i of deep) { fineSyncGrid(room, i); act.add(i); fineWakeAround(room, i); touched.add(i); }
@@ -26444,6 +26464,7 @@ io.on('connection', (socket) => {
     if ('spreadOnSupport' in patch) liquidCfg.spreadOnSupport = patch.spreadOnSupport ? 1 : 0;
     if ('displace' in patch) liquidCfg.displace = patch.displace ? 1 : 0;
     if ('behind' in patch) liquidCfg.behind = Math.max(0, Math.min(2, patch.behind | 0));
+    if ('hold' in patch) { liquidCfg.hold = patch.hold ? 1 : 0; for (const B of behindRooms.values()) if (B.hol) { B.hol.set(!!liquidCfg.hold); } }
     if ('behindRate' in patch) liquidCfg.behindRate = Math.max(1, Math.min(24, patch.behindRate | 0));
     if ('fallByFlow' in patch) liquidCfg.fallByFlow = patch.fallByFlow ? 1 : 0;
     if ('displaceMin' in patch) liquidCfg.displaceMin = Math.max(0, Math.min(8, +patch.displaceMin || 0));
@@ -27925,7 +27946,7 @@ io.on('connection', (socket) => {
     // (2026-12-14) …and the NATURAL WATER of these columns, as runs: [first column, how many, the water's row, 1 = endless] and the narrow pools' levels ([first column, how many, row, how far it has sunk]). The client draws
     //   the bed behind lakes and the sea from this and the ground row alone — never from where water happens to be (the user: the background 'needs to actually be the background')
     const wat = [], pools = [], B = behindOf(room); if (B) { let run = null; for (let k = 0; k < n; k++) { const y = natWaterRow(B, c0 + k); if (y > 1e8) { run = null; continue; } if (run && run[2] === y) run[1]++; else { const P = poolAt(B, c0 + k); wat.push(run = [c0 + k, 1, y, P && P.wide ? 1 : 0]); if (P && !P.wide) pools.push(poolWire(P)); } } }
-    socket.emit('world-sky', { c0, surf, sea: Math.max(0, (gen.seaRow | 0) - orow) * TERRAIN_CELL, wat: B ? wat : undefined, pools, bh: room === OVERWORLD_TEST_ROOM ? 1 : 2 });
+    socket.emit('world-sky', { c0, surf, sea: Math.max(0, (gen.seaRow | 0) - orow) * TERRAIN_CELL, wat: B ? wat : undefined, pools, hold: B && liquidCfg.hold ? 1 : 0, cr: B ? craterList(B) : undefined, hol: B ? hollowsOf(room, B).list(c0, c1) : undefined, bh: room === OVERWORLD_TEST_ROOM ? 1 : 2 });
   }
   // ══ ⭐⭐ THE FLOATING ISLANDS, ONCE — the one thing in the world the backdrop's heightfield cannot express.
   //  Every other wire here answers a QUESTION PER COLUMN, and a column has one surface. An island has air under
@@ -32210,7 +32231,7 @@ function worldFlushAll(why) {
   catch (e) { console.log('ledger flush on ' + why + ' failed: ' + e.message); }
   // The piles on the ground are the same matter as the piles in the ledger — one of them being carried and the
   // other lying about is the only difference — so they leave on the same seam.
-  for (const B of behindRooms.values()) behindSave(B, 1e9);   // (2026-12-14) the water behind
+  for (const B of behindRooms.values()) { behindSave(B, 1e9); if (B.hol) try { B.hol.settle(LIQUID_MAX); B.hol.save(); } catch (e) { console.error('[hollows] save', e.message); } }   // (2026-12-14) the water behind, and (2026-12-19) what the hollows hold
   try { const n = dropFlush(1e9); if (n) console.log(`pile persistence: flushed ${n} chunk(s) of cairns on ${why}`); }
   catch (e) { console.log('pile flush on ' + why + ' failed: ' + e.message); }
   try { const n = buildFlush(1e9); if (n) console.log(`build persistence: flushed ${n} chunk(s) on ${why}`); }
