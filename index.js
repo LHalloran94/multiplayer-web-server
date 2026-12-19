@@ -14757,8 +14757,9 @@ function fineReactTickRoom(room, SUB, phase) {
     const flush = () => wireFanout(room, 'liquid-fine-cells', { sub: SUB, cols: COLS, cells: arr });
     for (const j of liqChanged) {
       const p = amt.rp(j), b = amt.o(j); let mask = 0; for (let rk = 0; rk < T; rk++) if (p[b + rk] > 0) mask |= (1 << rk);
-      arr.push(j, liqRepId(amt, j), 0, mask);   // flags: not a tick observation, so no AIRBORNE bit (see fineWirePush)
+      const oc = cellsOf(room).liqOcc ? Math.round((cellsOf(room).liqOcc.get(j) || 0) * 100) : 0; arr.push(j, liqRepId(amt, j), oc ? 0x08 : 0, mask);   // flags: not a tick observation, so no AIRBORNE bit (see fineWirePush)
       for (let rk = 0; rk < T; rk++) if (mask & (1 << rk)) arr.push(p[b + rk]);
+      if (oc) arr.push(oc);
       if (++cells >= 8192) { flush(); arr = []; cells = 0; }
     }
     if (cells) flush();
@@ -14770,8 +14771,10 @@ function fineReactTickRoom(room, SUB, phase) {
 // Flags is 0 here on purpose: these are OUT-OF-TICK broadcasts (placement, join replay), and the AIRBORNE bit is a
 // per-tick observation the sim only makes while it is running. A cell mid-flight picks its bit back up on the next tick.
 function fineWirePush(room, idxList, cells) {   // append [i, repId, flags, mask, amts…] for each fine cell in idxList
-  const amt = cellsOf(room).fineAmt;
-  for (const i of idxList) { const p = amt.rp(i), b = amt.o(i); let mask = 0; for (let rk = 0; rk < LIQ_T; rk++) if (p[b + rk] > 0) mask |= (1 << rk); cells.push(i, liqRepId(amt, i), 0, mask); for (let rk = 0; rk < LIQ_T; rk++) if (mask & (1 << rk)) cells.push(p[b + rk]); }
+  // (2026-12-19, the user: 'such a gap just seems to naturally form from the player treading water at the surface') …with the share of it a body takes (0x08), as the tick sends it: the waves' cells came through here without it,
+  //   so each browser took the body for gone from them and drew full cells as half full, a standing dip round whoever floats
+  const amt = cellsOf(room).fineAmt, OC = cellsOf(room).liqOcc || null;
+  for (const i of idxList) { const oc = OC ? Math.round((OC.get(i) || 0) * 100) : 0; const p = amt.rp(i), b = amt.o(i); let mask = 0; for (let rk = 0; rk < LIQ_T; rk++) if (p[b + rk] > 0) mask |= (1 << rk); cells.push(i, liqRepId(amt, i), oc ? 0x08 : 0, mask); for (let rk = 0; rk < LIQ_T; rk++) if (mask & (1 << rk)) cells.push(p[b + rk]); if (oc) cells.push(oc); }
 }
 function emitFineCells(room, idxList) {   // broadcast a set of fine cells immediately (used by placement — the tick only broadcasts what MOVED)
   const st = cellsOf(room);
